@@ -31,6 +31,10 @@ GEOM_ATTRS = ("x", "y", "x1", "y1", "x2", "y2", "width", "height",
 PIN_RE = re.compile(r"^(pin|key)\d")
 LED_RE = re.compile(r"^led-?\d+")
 
+# Board directories kept in configs/ (still buildable) but left out of the
+# preview grid and README, e.g. hardware superseded by a newer revision.
+EXCLUDED_BOARDS = {"BeatBoard"}
+
 # Category order and display headings.
 CATEGORIES = [
     ("keypad", "Mechanical Keypads"),
@@ -200,6 +204,8 @@ def find_boards():
     """Return {category: [(label, svg_path, has_oled, has_leds), ...]}, sorted."""
     boards = {key: [] for key, _ in CATEGORIES}
     for name in sorted(os.listdir(CONFIGS)):
+        if name in EXCLUDED_BOARDS:
+            continue
         config_path = os.path.join(CONFIGS, name, "BoardConfig.h")
         svg_path = os.path.join(CONFIGS, name, "board.svg")
         if not os.path.isfile(config_path) or not os.path.isfile(svg_path):
