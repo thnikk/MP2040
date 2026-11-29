@@ -164,11 +164,13 @@ static const uint8_t keyboard_report_descriptor[] =
 		0x81, 0x01,			 //Input (Const,Ary,Abs)
 		0xC0,			//End Collection
 
-		//Report ID (3) — mouse buttons + wheel (wheel carries the ring scroll)
-		0x85, KEYBOARD_MOUSE_REPORT_ID,
+		//Mouse buttons + wheel (wheel carries the ring scroll). The Report ID
+		//must come after Collection (Application), or Windows' HID parser
+		//rejects the whole descriptor ("outside of top level collection").
 		0x05, 0x01,			 //Usage Page (Generic Desktop)
 		0x09, 0x02,			 //Usage (Mouse)
 		0xA1, 0x01,			 //Collection (Application)
+		0x85, KEYBOARD_MOUSE_REPORT_ID,	 //Report ID (3)
 		0x09, 0x01,			 //Usage (Pointer)
 		0xA1, 0x00,			 //Collection (Physical)
 		0x05, 0x09,			 //Usage Page (Button)
