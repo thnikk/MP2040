@@ -757,6 +757,7 @@ void LedController::showStatusColor(uint32_t rgb)
 void LedController::applyLedPreview(const LedPreview& preview)
 {
     const uint32_t newMode = preview.ledMode;
+    const uint32_t oldMode = ledMode;
     ledMode = newMode;
     // Config speed is 0-100 percent (higher = faster). recomputeLedSpeed()
     // maps the current mode's percent to a per-effect theme step interval.
@@ -819,26 +820,33 @@ void LedController::applyLedPreview(const LedPreview& preview)
     ledState = LedState::ON;
     ledDim = 255;
 
-    // Reset theme state so the new mode starts from a clean slate.
-    hue = 0;
-    lastThemeMillis = 0;
-    if (stripCount > 0)
+    // Resetting the animation is only correct when the mode itself changes:
+    // speed, brightness and colour edits are live tweaks and must not restart
+    // the effect (otherwise the strip visibly snaps back to the start of the
+    // animation on every slider or colour change). prevKeyState is refreshed
+    // either way so a preview can't fake a rising edge.
+    if (newMode != oldMode)
     {
-        std::memset(ledSat, 0, stripCount * sizeof(int));
-        std::memset(ledVal, 0, stripCount * sizeof(int));
+        hue = 0;
+        lastThemeMillis = 0;
+        if (stripCount > 0)
+        {
+            std::memset(ledSat, 0, stripCount * sizeof(int));
+            std::memset(ledVal, 0, stripCount * sizeof(int));
+        }
+        for (uint32_t i = 0; i < MAX_RIPPLES; i++)
+            ripples[i].active = false;
+        rainRandState = to_ms_since_boot(get_absolute_time()) ^ 0x9E3779B9u;
+        rainDropMillis = 0;
+        fireRandState = to_ms_since_boot(get_absolute_time()) ^ 0x9E3779B9u;
+        // Fire reuses ledVal as its per-LED heat; seed it so the embers start lit.
+        if (newMode == LED_MODE_FIRE)
+        {
+            for (uint32_t i = 0; i < stripCount; i++)
+                ledVal[i] = 255;
+        }
     }
-    for (uint32_t i = 0; i < MAX_RIPPLES; i++)
-        ripples[i].active = false;
     prevKeyState = Storage::getInstance().getKeyState();
-    rainRandState = to_ms_since_boot(get_absolute_time()) ^ 0x9E3779B9u;
-    rainDropMillis = 0;
-    fireRandState = to_ms_since_boot(get_absolute_time()) ^ 0x9E3779B9u;
-    // Fire reuses ledVal as its per-LED heat; seed it so the embers start lit.
-    if (newMode == LED_MODE_FIRE)
-    {
-        for (uint32_t i = 0; i < stripCount; i++)
-            ledVal[i] = 255;
-    }
 }
 
 // Map the 0-100% speed to a theme step interval (ms) for the current mode.

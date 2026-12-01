@@ -113,10 +113,14 @@ class LedSim {
     if (!(this.cell > 0)) this.cell = 1;
   }
 
-  // Apply live LED options; resets theme state like the firmware's
-  // applyLedPreview (LedController.cpp:256).
+  // Apply live LED options. Mirrors the firmware's applyLedPreview: the
+  // animation only restarts when the mode actually changes, since speed and
+  // colour edits are live tweaks and must not snap the effect back to its
+  // first frame.
   setParams(p) {
-    this.mode = p.ledMode ?? LED_MODE_CUSTOM;
+    const mode = p.ledMode ?? LED_MODE_CUSTOM;
+    const modeChanged = mode !== this.mode;
+    this.mode = mode;
     const fill = (p.ledSpeed ?? 50) <= 100 ? p.ledSpeed : 50;
     this.ledSpeeds = Array.isArray(p.ledSpeeds) && p.ledSpeeds.length >= 7
       ? p.ledSpeeds.slice() : new Array(7).fill(fill);
@@ -133,7 +137,12 @@ class LedSim {
     this.pressedColors = p.ledPressedColors || [];
     this.ledsPerKey = Math.max(1, p.ledsPerKey || 1);
     this.pinLedIndices = p.pinLedIndices || [];
-    this.resetTheme();
+    // First application after construction also needs the reset (the
+    // constructor leaves the random states at 0).
+    if (modeChanged || !this.initialized) {
+      this.resetTheme();
+      this.initialized = true;
+    }
   }
 
   // Current mode's normal/pressed colors (mirrors currentNormalColor()).
