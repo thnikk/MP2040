@@ -35,13 +35,13 @@ export async function runScene(cap, { boardId, cut = 'listing' }) {
   // 1. Key modal: unmap what is there, then map something else.
   await cap.click(`#${pin}`, { move: 380 });
   await cap.cdp.waitFor('#key-modal:not([hidden])');
-  await cap.sleep(350);
+  await cap.sleep(250);
   await cap.card(caps.inputMode >= 3 ? 'Button mapping' : 'Key mapping');
   if (caps.inputMode >= 3) await remapGamepad(cap);
   else await remapKeyboard(cap);
   await cap.cardHide();
   await cap.click('#key-modal-save', { move: 380 });
-  await cap.sleep(350);
+  await cap.sleep(250);
 
   // 2. LED beats: each board shows its own default mode's beat first, then
   //    the other mode. Cycle defaults run the speed drag first; Custom
@@ -49,13 +49,13 @@ export async function runScene(cap, { boardId, cut = 'listing' }) {
   if (caps.ledCount > 0) {
     if (caps.ledMode === 0) {
       await showKeyColor(cap, caps.leds);
-      if (cut === 'full') await showModeTour(cap);
+      await showModeTour(cap, cut);
       await setLedMode(cap, '1');
       await cap.sleep(250);
       await showSpeed(cap);
     } else {
       await showSpeed(cap);
-      if (cut === 'full') await showModeTour(cap);
+      await showModeTour(cap, cut);
       await setLedMode(cap, '0');
       await cap.sleep(300);
       await showKeyColor(cap, caps.leds);
@@ -69,7 +69,7 @@ export async function runScene(cap, { boardId, cut = 'listing' }) {
   // 3. Save and let the toast land.
   await cap.sleep(250);
   await cap.click('#save', { move: 380 });
-  await cap.sleep(1000);
+  await cap.sleep(800);
 }
 
 // ---------------------------------------------------------------- key modal
@@ -77,9 +77,8 @@ async function remapKeyboard(cap) {
   // Clicking the selected key clears it, which is the visible "unmap" step.
   const current = await boxOf(cap, '#key-modal-keyboard .kb-key.selected');
   if (current) {
-    await cap.moveToPoint(current.x, current.y, 400);
-    await cap.clickPoint(current.x, current.y, 380);
-    await cap.sleep(300);
+    await cap.moveToPoint(current.x, current.y, 340);
+    await cap.clickPoint(current.x, current.y, 200);
   }
 
   const target = JSON.parse(await cap.eval(`JSON.stringify((() => {
@@ -93,8 +92,8 @@ async function remapKeyboard(cap) {
     return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
   })())`));
   if (!target) throw new Error('keyboard picker is empty');
-  await cap.moveToPoint(target.x, target.y, 400);
-  await cap.clickPoint(target.x, target.y, 380);
+  await cap.moveToPoint(target.x, target.y, 340);
+  await cap.clickPoint(target.x, target.y, 220);
 }
 
 async function remapGamepad(cap) {
@@ -117,17 +116,16 @@ async function remapGamepad(cap) {
   })())`));
 
   for (const control of selected) {
-    await cap.moveToPoint(control.x, control.y, 480);
-    await cap.clickPoint(control.x, control.y, 400);
-    await cap.sleep(250);
+    await cap.moveToPoint(control.x, control.y, 380);
+    await cap.clickPoint(control.x, control.y, 200);
   }
 
   // Map the A button, unless that is the control just cleared.
   const nextId = selected.some((c) => c.id === 'btn-b1') ? 'btn-b2' : 'btn-b1';
   const next = await boxOf(cap, `#${nextId}`);
   if (!next) throw new Error('controller widget button not found');
-  await cap.moveToPoint(next.x, next.y, 400);
-  await cap.clickPoint(next.x, next.y, 380);
+  await cap.moveToPoint(next.x, next.y, 340);
+  await cap.clickPoint(next.x, next.y, 220);
 }
 
 // --------------------------------------------------------------- LED beats
@@ -172,8 +170,13 @@ async function showSocd(cap) {
 // Show one effect that is not the board's default before landing on the mode
 // the clip ends in. Rain is dropped on purpose: it needs a couple of seconds to
 // show a drop, which the 15s listing cut cannot afford; Fire reads instantly.
-async function showModeTour(cap) {
+async function showModeTour(cap, cut) {
   await cap.card('Switch LED modes');
+  // Rain only in the full cut: on two-LED boards it reads as "mostly off".
+  if (cut === 'full') {
+    await setLedMode(cap, '5');
+    await cap.sleep(1200);
+  }
   await setLedMode(cap, '6');
   await cap.sleep(900);
   await cap.cardHide();

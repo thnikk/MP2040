@@ -44,9 +44,9 @@ function parseArgs(argv) {
     fps: 30,
     theme: 'dark',
     speed: 1,
-    // Capture pacing. 0.68 lands the listing cut at ~14s; `--pace 1` records at
-    // real time (~20s) if you want the natural feel.
-    pace: 0.68,
+    // Capture pacing. 0.64 leaves headroom under the 15s listing cap even with
+    // the mode tour in; `--pace 1` records at real time (~20s).
+    pace: 0.64,
     cut: 'listing',
     jobs: 3,
     webm: false,
