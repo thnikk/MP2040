@@ -1,0 +1,195 @@
+// Static demo build: turns www/ into a GitHub Pages site that runs the real
+// configurator against prebuilt per-board JSON instead of a firmware device.
+//
+//   cd www && npm run build:demo        (or: node tools/demo/build.mjs)
+//
+// Output: build/demo/ — copied web assets, boards/<id>/{options.json,board.svg},
+// the demo shim (tools/demo/demo.js + demo.css) and a CNAME. Nothing here is
+// embedded into the firmware: makefsdata.py only reads www/, and every demo
+// file lives in tools/demo/ or the generated build/ tree.
+//
+// The option trees come from the same modules the dev mock uses
+// (www/server/boardOptions.js), so the demo seed can't drift from `npm run dev`.
+
+import { execFileSync } from 'node:child_process';
+import { copyFileSync, cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { findBoardConfigDir, listBoardConfigs, parseBoardConfig } from '../../www/server/parseBoardConfig.js';
+import { buildOptions } from '../../www/server/boardOptions.js';
+import { transformDevHtml } from '../../www/server/mockHtml.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const rootDir = path.resolve(__dirname, '..', '..');
+const wwwDir = path.join(rootDir, 'www');
+const outDir = path.join(rootDir, 'build', 'demo');
+
+// Same exclusions as tools/makefsdata.py, plus the dev-only mock server.
+const SKIP_DIRS = new Set(['node_modules', 'server']);
+const SKIP_FILES = new Set([
+  'package.json', 'package-lock.json', 'vite.config.js', 'vite.config.ts',
+  '.env', '.env.local',
+]);
+
+// Board shown before the visitor picks one (alphabetical ids would otherwise
+// start the demo on 2k).
+const DEFAULT_BOARD = process.env.MP2040_DEMO_BOARD || 'MacroPad';
+
+// Demo favicon: the firmware icon in Nord 15, matching the dev mock's purple
+// tab so a demo is never mistaken for a real board page.
+const DEMO_FAVICON_COLOR = '#b48ead';
+
+// --- version ----------------------------------------------------------------
+// Mirrors the firmware's version derivation (see the MP2040_VERSION handling in
+// CMakeLists.txt); keep the two in sync if the tag format ever changes.
+function gitVersion() {
+  if (process.env.MP2040_VERSION) return process.env.MP2040_VERSION;
+  try {
+    const described = execFileSync('git', ['describe', '--tags', '--always', '--abbrev=7'], {
+      cwd: rootDir, encoding: 'utf8',
+    }).trim();
+    const version = described.replace(/-(\d+)-g[0-9a-f]+$/, '+$1');
+    return /^v/.test(version) ? version : 'dev';
+  } catch {
+    return 'dev';
+  }
+}
+
+function gitCommit() {
+  try {
+    return execFileSync('git', ['rev-parse', '--short=7', 'HEAD'], {
+      cwd: rootDir, encoding: 'utf8',
+    }).trim();
+  } catch {
+    return '';
+  }
+}
+
+// --- steps ------------------------------------------------------------------
+function copyWeb() {
+  rmSync(outDir, { recursive: true, force: true });
+  mkdirSync(outDir, { recursive: true });
+  cpSync(wwwDir, outDir, {
+    recursive: true,
+    filter: (src) => {
+      const rel = path.relative(wwwDir, src);
+      if (!rel) return true;
+      const parts = rel.split(path.sep);
+      const name = parts[parts.length - 1];
+      if (parts.some((part) => SKIP_DIRS.has(part))) return false;
+      if (parts.length === 1 && name.startsWith('.')) return false;
+      return !SKIP_FILES.has(name);
+    },
+  });
+}
+
+function writeBoards() {
+  const boards = listBoardConfigs(rootDir);
+  if (boards.length === 0) throw new Error('No board configs found under configs/');
+  for (const { id } of boards) {
+    const configDir = findBoardConfigDir(id, rootDir);
+    if (!configDir) throw new Error(`Cannot resolve config directory for board '${id}'`);
+    const parsed = parseBoardConfig(configDir, rootDir);
+    const boardDir = path.join(outDir, 'boards', id);
+    mkdirSync(boardDir, { recursive: true });
+    writeFileSync(path.join(boardDir, 'options.json'), JSON.stringify(buildOptions(parsed)));
+    if (parsed.svgPath) copyFileSync(parsed.svgPath, path.join(boardDir, 'board.svg'));
+  }
+  // Same shape as the mock's GET /api/boards, plus the default board id.
+  const defaultBoard = boards.some((board) => board.id === DEFAULT_BOARD)
+    ? DEFAULT_BOARD
+    : boards[0].id;
+  writeFileSync(
+    path.join(outDir, 'boards', 'index.json'),
+    JSON.stringify({ default: defaultBoard, boards }, null, 2),
+  );
+  return { boards, defaultBoard };
+}
+
+function writeDemoAssets() {
+  const demoDir = path.join(outDir, 'demo');
+  mkdirSync(demoDir, { recursive: true });
+  copyFileSync(path.join(__dirname, 'demo.js'), path.join(demoDir, 'demo.js'));
+  copyFileSync(path.join(__dirname, 'demo.css'), path.join(demoDir, 'demo.css'));
+  // The option store is shared with the dev mock. It has no imports/exports on
+  // purpose, so it runs as a classic script here and as a side-effect import in
+  // www/server/app.js.
+  copyFileSync(path.join(wwwDir, 'server', 'mockStore.js'), path.join(demoDir, 'mockStore.js'));
+
+  const icon = readFileSync(path.join(wwwDir, 'icons', 'mp2040.svg'), 'utf8')
+    .replaceAll('#bf616a', DEMO_FAVICON_COLOR);
+  writeFileSync(path.join(demoDir, 'mp2040.svg'), icon);
+}
+
+// Visitor-facing bar: what this page is and how to buy one. No version/build
+// label on purpose: this is a pre-purchase demo, not a build previewer. The
+// inner div matches the app's 1000px column so the tag lines up with the logo.
+function demoBanner() {
+  return [
+    '<div class="demo-banner" role="note">',
+    '  <div class="demo-banner-inner">',
+    '    <span class="demo-banner-tag">Demo</span>',
+    '    <span class="demo-banner-text">Try the web config on an example keypad. Changes stay in your browser.</span>',
+    '    <a class="demo-banner-cta" href="https://www.etsy.com/shop/thnikk" target="_blank" rel="noopener noreferrer">',
+    '      <span class="icon icon-etsy" aria-hidden="true"></span>Get a keypad',
+    '    </a>',
+    '  </div>',
+    '</div>',
+  ].join('\n  ');
+}
+
+function buildHtml({ version, commit, defaultBoard }) {
+  let html = readFileSync(path.join(wwwDir, 'index.html'), 'utf8');
+
+  // Board switcher in Settings, worded for visitors rather than developers.
+  html = transformDevHtml(html, {
+    label: 'Try another board',
+    tooltip: 'Preview the configurator for a different keypad. This demo is not connected to a device.',
+    faviconHref: '/demo/mp2040.svg',
+    icon: 'keyboard',
+  });
+
+  html = html
+    .replace(
+      '<title>MP2040 Config</title>',
+      '<title>MP2040 Config Demo</title>'
+    )
+    .replace(
+      '<meta name="color-scheme" content="light dark">',
+      [
+        '<meta name="color-scheme" content="light dark">',
+        '<meta name="description" content="Try the MP2040 keypad configurator in your browser: remap keys, build macros, set up LEDs. No device needed.">',
+      ].join('\n  ')
+    )
+    .replace(
+      '</head>',
+      [
+        '  <!-- Demo only: answers /api/* from prebuilt per-board JSON. -->',
+        '  <link rel="stylesheet" href="/demo/demo.css">',
+        `  <script>window.MP2040_DEMO = ${JSON.stringify({ version, commit, defaultBoard })};</script>`,
+        '  <script src="/demo/mockStore.js"></script>',
+        '  <script src="/demo/demo.js"></script>',
+        '</head>',
+      ].join('\n')
+    )
+    .replace('<body>', `<body>\n  ${demoBanner()}`);
+
+  writeFileSync(path.join(outDir, 'index.html'), html);
+  // SPA routes (/layout, /settings) have no file on Pages; serve the same page
+  // and let the client-side router pick the route.
+  writeFileSync(path.join(outDir, '404.html'), html);
+}
+
+// --- run --------------------------------------------------------------------
+const version = gitVersion();
+const commit = gitCommit();
+
+copyWeb();
+const { boards, defaultBoard } = writeBoards();
+writeDemoAssets();
+buildHtml({ version, commit, defaultBoard });
+writeFileSync(path.join(outDir, 'CNAME'), 'demo.thnikk.moe\n');
+
+console.log(`demo: ${boards.length} boards, default ${defaultBoard}, version ${version}${commit ? ` @ ${commit}` : ''}`);
+console.log(`demo: wrote ${path.relative(process.cwd(), outDir)}/`);

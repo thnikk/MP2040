@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "dev-board": "cross-env VITE_DEV_BASE_URL=http://192.168.7.1 vite",
-    "dev-board:2k": "cross-env VITE_DEV_BASE_URL=http://192.168.7.1 vite"
+    "dev-board:2k": "cross-env VITE_DEV_BASE_URL=http://192.168.7.1 vite",
+    "build:demo": "node ../tools/demo/build.mjs"
   },
   "devDependencies": {
     "cross-env": "^7.0.3",

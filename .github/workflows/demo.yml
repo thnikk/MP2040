@@ -1,0 +1,78 @@
+name: Demo
+
+# Publishes the configurator demo (configurator running against prebuilt board
+# JSON) to GitHub Pages at demo.thnikk.moe.
+#
+# Triggers:
+#   - manual dispatch (any branch/tag — the ref you pick is what gets built)
+#   - stable release tags (v1.2.3), so the demo tracks released firmware
+# Prerelease tags (v1.2.3-prerelease) are skipped; dispatch one manually if it
+# needs previewing.
+#
+# One-time repository setup, not covered here:
+#   - Settings → Pages → Source: GitHub Actions
+#   - Settings → Pages → Custom domain: demo.thnikk.moe, then Enforce HTTPS
+#   - DNS: CNAME demo -> thnikk.github.io (DNS-only while the cert is issued)
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    # Tag pushes only for stable releases; manual dispatches always build (a
+    # branch name may legitimately contain a hyphen).
+    if: ${{ github.event_name != 'push' || !contains(github.ref_name, '-') }}
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout MP2040
+        uses: actions/checkout@v7.0.1
+        with:
+          # Full history + tags: the demo labels itself with `git describe`
+          # exactly like the firmware does.
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: www/package-lock.json
+
+      - name: Install web dependencies
+        working-directory: www
+        run: npm ci
+
+      - name: Build demo
+        working-directory: www
+        run: npm run build:demo
+
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: build/demo
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

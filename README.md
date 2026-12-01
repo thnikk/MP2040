@@ -52,6 +52,10 @@ serves the configurator at `http://192.168.7.1`, where you can remap keys, set
 up macros, and adjust LED colors. Boards with a display show
 `CFG at 192.168.7.1` on the bottom row while the config is active.
 
+No keypad handy? Try the configurator at
+[demo.thnikk.moe](https://demo.thnikk.moe) — it runs the same web UI against
+example board data.
+
 ## Input Modes
 
 MP2040 currently supports the following input modes:

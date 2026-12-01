@@ -16,6 +16,8 @@
   - `VITE_FAKE_UPDATE=<version> npm run dev` — mock reports an old version and shows the welcome page's "Update available" card using `<version>` as the fake latest (e.g. `VITE_FAKE_UPDATE=v9.9.9`); no GitHub access needed.
   - `VITE_FAKE_LATENCY=<ms> npm run dev` — mock delays every `/api/*` response by `<ms>` (e.g. `800`) so the loading state is easy to see.
   - `npm run dev-board` — Vite dev server that proxies `/api` and `/board.svg` to a real board at `VITE_DEV_BASE_URL` (default `http://192.168.7.1`).
+- `cd www && npm run build:demo` — builds the public demo (`build/demo/`) deployed to `demo.thnikk.moe` by `.github/workflows/demo.yml` (manual dispatch + stable `v*` tags). It copies `www/`, emits one `boards/<Board>/{options.json,board.svg}` from `server/boardOptions.js`, and adds `demo/demo.js` (a `fetch` shim answering `/api/*` from that JSON, using `server/mockStore.js`), plus `404.html`/`CNAME`. `MP2040_DEMO_BOARD` picks the default board. Everything demo-only lives in `tools/demo/` so `makefsdata.py` never embeds it.
+- Shared dev modules: `server/boardOptions.js` (fresh-config seed, used by the mock and the demo build), `server/mockStore.js` (stateful option store; no imports/exports so it also runs as a classic script in the demo), `server/mockHtml.js` (`transformDevHtml`, board switcher markup).
 - Dev files (`node_modules/`, `server/`, `package.json`, `vite.config.js`) are excluded from the firmware by `tools/makefsdata.py`.
 
 ## Codegen (automatic during build)
