@@ -332,12 +332,16 @@ function installOverlay() {
 
 // -------------------------------------------------------------- page driver
 export class Capture {
-  constructor(cdp, { width, height, fps, version }) {
+  constructor(cdp, { width, height, fps, version, pace = 1 }) {
     this.cdp = cdp;
     this.width = width;
     this.height = height;
     this.fps = fps;
     this.version = version;
+    // Capture pacing: compressing here shortens the recorded wall time, which
+    // is the only real cost of a render. `--speed` at encode time is kept for
+    // post-hoc changes but does not save any capture time.
+    this.pace = pace;
     this.pos = { x: width * 0.55, y: height * 0.7 };
     this.frames = [];
     this.recording = false;
@@ -359,10 +363,16 @@ export class Capture {
   }
 
   async goto(url) {
-    await this.cdp.send('Page.navigate', { url });
-    await sleep(400);
-    // Clear any draft left by an interrupted run before the app loads its state.
-    await this.cdp.evaluate('localStorage.clear(); true').catch(() => {});
+    // Clear stored drafts before the app loads, instead of loading once just to
+    // clear localStorage and loading again: one navigation instead of two.
+    try {
+      await this.cdp.send('Storage.clearDataForOrigin', {
+        origin: new URL(url).origin,
+        storageTypes: 'local_storage',
+      });
+    } catch {
+      // Storage domain unavailable: the app will simply restore a draft.
+    }
     await this.cdp.send('Page.navigate', { url });
     await this.cdp.waitFor('#page-layout:not([hidden])');
     await this.cdp.waitFor('#board-panel svg');
@@ -444,7 +454,8 @@ export class Capture {
   }
 
   async moveToPoint(x, y, ms = 420) {
-    await this.cdp.evaluate(`window.__capAnimateTo(${x}, ${y}, ${ms})`);
+    const duration = this.scaled(ms, 120);
+    await this.cdp.evaluate(`window.__capAnimateTo(${x}, ${y}, ${duration})`);
     this.pos = { x, y };
     // One real move at the destination so :hover and tooltips behave.
     await this.cdp.send('Input.dispatchMouseEvent', {
@@ -454,17 +465,17 @@ export class Capture {
 
   async click(selector, { move = 380, settle = 260 } = {}) {
     await this.moveTo(selector, move);
-    await sleep(60);
+    await sleep(this.scaled(60));
     const { x, y } = this.pos;
     await this.cdp.evaluate(`window.__capRipple(${x}, ${y}); true`);
     await this.cdp.send('Input.dispatchMouseEvent', {
       type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1,
     });
-    await sleep(70);
+    await sleep(this.scaled(70, 40));
     await this.cdp.send('Input.dispatchMouseEvent', {
       type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: 1,
     });
-    await sleep(settle);
+    await sleep(this.scaled(settle));
   }
 
   // Press, move in real steps (so the widget follows the pointer), release.
@@ -483,13 +494,13 @@ export class Capture {
       await this.cdp.send('Input.dispatchMouseEvent', {
         type: 'mouseMoved', x, y, button: 'left', buttons: 1,
       });
-      await sleep(ms / steps);
+      await sleep(this.scaled(ms / steps, 4));
     }
     await this.cdp.send('Input.dispatchMouseEvent', {
       type: 'mouseReleased', x: toX, y: toY, button: 'left', buttons: 0, clickCount: 1,
     });
     this.pos = { x: toX, y: toY };
-    await sleep(settle);
+    await sleep(this.scaled(settle));
   }
 
   async clickPoint(x, y, settle = 240) {
@@ -498,11 +509,11 @@ export class Capture {
     await this.cdp.send('Input.dispatchMouseEvent', {
       type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1,
     });
-    await sleep(60);
+    await sleep(this.scaled(60, 40));
     await this.cdp.send('Input.dispatchMouseEvent', {
       type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: 1,
     });
-    await sleep(settle);
+    await sleep(this.scaled(settle));
   }
 
   async scrollIntoView(selector) {
@@ -511,7 +522,7 @@ export class Capture {
       if (el) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
       return true;
     })()`);
-    await sleep(650);
+    await sleep(this.scaled(650, 220));
   }
 
   // Capture-only colour picker: anchored at a control, writes to the app's
@@ -526,7 +537,7 @@ export class Capture {
       x: box.x,
       y: box.y,
     })})`);
-    await sleep(250);
+    await sleep(this.scaled(250, 150));
   }
 
   async pickerSwatch(hex, { move = 520 } = {}) {
@@ -539,16 +550,22 @@ export class Capture {
   // Step title card. Position is chosen by the scene per beat.
   async card(text, { at = 'bottom' } = {}) {
     await this.cdp.evaluate(`window.__capCard(${JSON.stringify(text)}, ${JSON.stringify(at)})`);
-    await sleep(180);
+    await sleep(this.scaled(180, 120));
   }
 
   async cardHide() {
     await this.cdp.evaluate('window.__capCardHide()');
-    await sleep(160);
+    await sleep(this.scaled(160, 110));
+  }
+
+  // Scale a duration by the capture pace, with a floor so short waits still
+  // cover CSS transitions (which do not scale).
+  scaled(ms, floor = 60) {
+    return Math.max(floor, ms * this.pace);
   }
 
   async sleep(ms) {
-    await sleep(ms);
+    await sleep(this.scaled(ms));
   }
 
   async eval(expression) {
@@ -569,7 +586,9 @@ export function encode(frames, outBase, { fps, speed = 1, webm = false }) {
     const name = `f-${String(i).padStart(5, '0')}.jpg`;
     writeFileSync(path.join(dir, name), Buffer.from(frames[i].data, 'base64'));
     const next = frames[i + 1];
-    let duration = next ? next.t - frames[i].t : 0.6;
+    // Short tail hold: the encoded length is what the listing cap applies to,
+    // and a long hold here pushed clips past 15s.
+    let duration = next ? next.t - frames[i].t : 0.3;
     // Guard against a stalled compositor turning one gap into a freeze.
     duration = Math.min(Math.max(duration, 1 / 240), 1.5);
     list.push(`file '${name}'\nduration ${duration.toFixed(4)}`);
@@ -591,7 +610,7 @@ export function encode(frames, outBase, { fps, speed = 1, webm = false }) {
   return (async () => {
     await run([
       '-y', ...common, '-vf', `setpts=PTS/${speed},fps=${fps},format=yuv420p`,
-      '-c:v', 'libx264', '-preset', 'slow', '-crf', '20',
+      '-c:v', 'libx264', '-preset', 'medium', '-crf', '20',
       '-movflags', '+faststart', `${outBase}.mp4`,
     ]);
     if (webm) {

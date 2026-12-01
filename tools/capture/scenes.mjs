@@ -60,6 +60,10 @@ export async function runScene(cap, { boardId, cut = 'listing' }) {
       await cap.sleep(300);
       await showKeyColor(cap, caps.leds);
     }
+  } else {
+    // No LEDs on this board: show a gamepad setting that actually applies to
+    // it (macros only run in keyboard mode, so they would be inert here).
+    await showSocd(cap);
   }
 
   // 3. Save and let the toast land.
@@ -127,6 +131,44 @@ async function remapGamepad(cap) {
 }
 
 // --------------------------------------------------------------- LED beats
+// Fightstick-relevant setting for boards with no LED strip: SOCD cleaning.
+// Ends back on the Layout page so the save beat is the same for every clip.
+async function showSocd(cap) {
+  await cap.card('SOCD mode');
+  await cap.click('a[data-route="/settings"]', { move: 380 });
+  await cap.cdp.waitFor('#page-settings:not([hidden])');
+  await cap.sleep(240);
+  // Only present in gamepad input modes; check once the page is showing.
+  const visible = await cap.eval(`(() => {
+    const el = document.getElementById('socd-mode');
+    return !!el && el.offsetParent !== null;
+  })()`);
+  if (!visible) {
+    await cap.cardHide();
+    await cap.click('a[data-route="/layout"]', { move: 380 });
+    await cap.cdp.waitFor('#page-layout:not([hidden])');
+    return;
+  }
+  await cap.scrollIntoView('#input-section');
+  // Native select: the dropdown itself is browser UI and never appears in the
+  // recording, so the cursor clicks it and the value changes.
+  await cap.click('#socd-mode', { move: 380 });
+  await cap.sleep(180);
+  await cap.eval(`(() => {
+    const select = document.getElementById('socd-mode');
+    select.value = '2';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    return true;
+  })()`);
+  // Hold long enough that the new value is readable while the card is up.
+  await cap.sleep(1000);
+  await cap.cardHide();
+
+  await cap.click('a[data-route="/layout"]', { move: 380 });
+  await cap.cdp.waitFor('#page-layout:not([hidden])');
+  await cap.sleep(200);
+}
+
 // Show one effect that is not the board's default before landing on the mode
 // the clip ends in. Rain is dropped on purpose: it needs a couple of seconds to
 // show a drop, which the 15s listing cut cannot afford; Fire reads instantly.

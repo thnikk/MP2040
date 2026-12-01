@@ -1,12 +1,14 @@
 // Renders listing clips for the boards that are on sale.
 //
-//   node tools/capture/render.mjs                       # all boards below
-//   node tools/capture/render.mjs --boards MegaTouch    # one board
+//   node tools/capture/render.mjs                          # all boards, 3 workers
+//   node tools/capture/render.mjs --boards MegaTouch       # one board
+//   node tools/capture/render.mjs --pace 0.68              # 15s listing cut
 //   node tools/capture/render.mjs --theme light --webm
 //
-// Starts the Vite mock once, renders each board against it (switching boards
-// over the mock's own API), and writes build/capture/<board>.mp4 plus a poster
-// JPEG. Nothing here is part of the firmware or the demo build.
+// Each worker owns a Vite mock and a headless Chromium on its own ports, so
+// boards render in parallel. Within a worker the mock is switched between
+// boards via POST /api/board rather than restarted. Nothing here is part of
+// the firmware or the demo build.
 
 import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, statSync } from 'node:fs';
@@ -27,8 +29,11 @@ const DEFAULT_BOARDS = [
   'Fightboard', 'Fightboard-b', 'Springboard',
 ];
 
+// First port of each range; worker i uses VITE_PORT + i and CDP_PORT + i.
 const VITE_PORT = 1360;
 const CDP_PORT = 9340;
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function parseArgs(argv) {
   const opts = {
@@ -39,7 +44,11 @@ function parseArgs(argv) {
     fps: 30,
     theme: 'dark',
     speed: 1,
+    // Capture pacing. 0.68 lands the listing cut at ~14s; `--pace 1` records at
+    // real time (~20s) if you want the natural feel.
+    pace: 0.68,
     cut: 'listing',
+    jobs: 3,
     webm: false,
   };
   for (let i = 0; i < argv.length; i += 1) {
@@ -52,14 +61,16 @@ function parseArgs(argv) {
     else if (arg === '--fps') opts.fps = Number(argv[++i]);
     else if (arg === '--theme') opts.theme = argv[++i];
     else if (arg === '--speed') opts.speed = Number(argv[++i]);
+    else if (arg === '--pace') opts.pace = Number(argv[++i]);
     else if (arg === '--cut') opts.cut = argv[++i];
+    else if (arg === '--jobs') opts.jobs = Number(argv[++i]);
     else if (arg === '--webm') opts.webm = true;
     else throw new Error(`Unknown argument: ${arg}`);
   }
+  if (!(opts.pace > 0) || !(opts.speed > 0)) throw new Error('Pace and speed must be positive');
+  opts.jobs = Math.max(1, Math.min(opts.jobs, opts.boards.length));
   return opts;
 }
-
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Release version for the footer, without the +N commit count or the hash:
 // v1.4.0+25 -> v1.4.0. Untagged checkouts have no release to name.
@@ -75,6 +86,13 @@ function releaseVersion() {
   }
 }
 
+async function portInUse(port) {
+  const probe = async (pathname) => fetch(`http://127.0.0.1:${port}${pathname}`)
+    .then(() => true)
+    .catch(() => false);
+  return (await probe('/json/version')) || (await probe('/api/getOptions'));
+}
+
 async function waitForServer(base, timeoutMs = 30000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
@@ -86,7 +104,7 @@ async function waitForServer(base, timeoutMs = 30000) {
     }
     await sleep(250);
   }
-  throw new Error('Vite mock did not start');
+  throw new Error(`Vite mock did not start on ${base}`);
 }
 
 async function switchBoard(base, board) {
@@ -98,84 +116,146 @@ async function switchBoard(base, board) {
   if (!res.ok) throw new Error(`Cannot switch mock to ${board}`);
 }
 
-async function main() {
-  const opts = parseArgs(process.argv.slice(2));
-  const base = `http://127.0.0.1:${VITE_PORT}`;
-  // A leftover browser/server from an interrupted run would silently serve the
-  // old page and old overlay, so refuse to start on top of them.
-  for (const port of [VITE_PORT, CDP_PORT]) {
-    const inUse = await fetch(`http://127.0.0.1:${port}/json/version`).then(() => true).catch(() => false)
-      || await fetch(`http://127.0.0.1:${port}/api/getOptions`).then(() => true).catch(() => false);
-    if (inUse) throw new Error(`Port ${port} is already in use; stop the other run first`);
+// Encoded duration, which is what the listing cap applies to (the frame
+// durations add up to slightly less than the CFR file).
+function mp4Duration(file) {
+  try {
+    return Number(execFileSync('ffprobe', [
+      '-v', 'error', '-select_streams', 'v:0',
+      '-show_entries', 'stream=duration', '-of', 'csv=p=0', file,
+    ], { encoding: 'utf8' }).trim());
+  } catch {
+    return 0;
   }
-  mkdirSync(opts.out, { recursive: true });
+}
+
+async function renderBoard(cap, board, opts, base) {
+  const started = Date.now();
+  await switchBoard(base, board);
+  await cap.goto(`${base}/layout`);
+  await cap.startRecording();
+  let frames;
+  try {
+    await runScene(cap, { boardId: board, cut: opts.cut });
+  } finally {
+    const stopWall = Date.now();
+    frames = await cap.stopRecording();
+    if (process.env.CAP_DEBUG) {
+      console.error(`  [debug] ${board}: ${frames.length} frames, `
+        + `span=${((frames.at(-1)?.t ?? 0) - (frames[0]?.t ?? 0)).toFixed(2)}s `
+        + `scene=${((stopWall - started) / 1000).toFixed(2)}s`);
+    }
+  }
+  const out = path.join(opts.out, board);
+  await encode(frames, out, {
+    fps: opts.fps,
+    speed: opts.speed,
+    webm: opts.webm,
+  });
+  const seconds = mp4Duration(`${out}.mp4`);
+  const size = statSync(`${out}.mp4`).size;
+  return {
+    board,
+    frames: frames.length,
+    seconds,
+    size,
+    wall: (Date.now() - started) / 1000,
+  };
+}
+
+async function runWorker({ boards, index, opts, version }) {
+  const vitePort = VITE_PORT + index;
+  const cdpPort = CDP_PORT + index;
+  const base = `http://127.0.0.1:${vitePort}`;
+
+  for (const port of [vitePort, cdpPort]) {
+    if (await portInUse(port)) {
+      throw new Error(`Port ${port} is already in use; stop the other run first`);
+    }
+  }
 
   // --host 127.0.0.1: Vite otherwise binds localhost to ::1 only, which the
   // 127.0.0.1 health check below cannot reach.
-  const server = spawn('npm', ['run', 'dev', '--', '--port', String(VITE_PORT), '--host', '127.0.0.1'], {
+  const server = spawn('npm', [
+    'run', 'dev', '--', '--port', String(vitePort), '--host', '127.0.0.1',
+  ], {
     cwd: wwwDir,
-    env: { ...process.env, VITE_MP2040_BOARD: opts.boards[0] },
+    env: { ...process.env, VITE_MP2040_BOARD: boards[0] },
     stdio: ['ignore', 'ignore', 'pipe'],
     detached: true,
   });
   let serverLog = '';
   server.stderr.on('data', (d) => { serverLog += d; });
 
-  const browser = launchBrowser(CDP_PORT);
+  const browser = launchBrowser(cdpPort);
+  let cdp = null;
   // Both spawn children (vite, renderer processes), so kill the whole group.
   const cleanup = () => {
     for (const child of [server, browser.child]) {
-      try { process.kill(-child.pid, 'SIGKILL'); } catch { /* already gone */ }
+      try {
+        process.kill(-child.pid, 'SIGKILL');
+      } catch {
+        try { child.kill('SIGKILL'); } catch { /* already gone */ }
+      }
     }
   };
-  process.on('SIGINT', () => { cleanup(); process.exit(130); });
 
   try {
     await waitForServer(base);
-    const cdp = await connect(CDP_PORT);
-    const cap = new Capture(cdp, { ...opts, version: releaseVersion() });
+    cdp = await connect(cdpPort);
+    const cap = new Capture(cdp, { ...opts, version });
     await cap.setup({ theme: opts.theme });
 
-    for (const board of opts.boards) {
-      const started = Date.now();
-      await switchBoard(base, board);
-      await cap.goto(`${base}/layout`);
-      const sceneStart = Date.now();
-      await cap.startRecording();
-      let frames;
-      try {
-        await runScene(cap, { boardId: board, cut: opts.cut });
-      } finally {
-        const stopWall = Date.now();
-        frames = await cap.stopRecording();
-        if (process.env.CAP_DEBUG) {
-          console.error(`  [debug] ${board}: ${frames.length} frames, `
-            + `t0=${frames[0]?.t.toFixed(2)} tN=${frames.at(-1)?.t.toFixed(2)} `
-            + `span=${((frames.at(-1)?.t ?? 0) - (frames[0]?.t ?? 0)).toFixed(2)}s `
-            + `scene=${((stopWall - sceneStart) / 1000).toFixed(2)}s`);
-        }
-      }
-      const out = path.join(opts.out, board);
-      const { seconds } = await encode(frames, out, {
-        fps: opts.fps,
-        speed: opts.speed,
-        webm: opts.webm,
-      });
-      const size = statSync(`${out}.mp4`).size;
+    const results = [];
+    for (const board of boards) {
+      const result = await renderBoard(cap, board, opts, base);
       console.log(
-        `${board.padEnd(14)} ${frames.length.toString().padStart(4)} frames  `
-        + `${seconds.toFixed(1)}s  ${(size / 1024 / 1024).toFixed(1)} MB  `
-        + `(${((Date.now() - started) / 1000).toFixed(0)}s wall)`,
+        `  ${result.board.padEnd(14)} ${String(result.frames).padStart(4)} frames  `
+        + `${result.seconds.toFixed(1)}s  ${(result.size / 1024 / 1024).toFixed(1)} MB  `
+        + `(${result.wall.toFixed(0)}s wall)`,
       );
+      results.push(result);
     }
+    return results;
   } catch (error) {
-    console.error('capture failed:', error.message);
     if (serverLog) console.error(serverLog.slice(-1500));
+    throw new Error(`worker ${index + 1} (${boards.join(', ')}): ${error.message}`);
+  } finally {
+    // An open debugger socket keeps the event loop alive after the work is done.
+    if (cdp) cdp.close();
     cleanup();
-    process.exit(1);
+  }
+}
+
+async function main() {
+  const opts = parseArgs(process.argv.slice(2));
+  mkdirSync(opts.out, { recursive: true });
+  const version = releaseVersion();
+
+  // Round-robin so each worker gets a similar mix of short and long boards.
+  const buckets = Array.from({ length: opts.jobs }, () => []);
+  opts.boards.forEach((board, i) => buckets[i % opts.jobs].push(board));
+
+  const started = Date.now();
+  const settled = await Promise.allSettled(buckets.map((boards, index) => (
+    runWorker({ boards, index, opts, version })
+  )));
+
+  const results = [];
+  for (const outcome of settled) {
+    if (outcome.status === 'fulfilled') results.push(...outcome.value);
+    else console.error(outcome.reason.message);
   }
 
-  cleanup();
+  const elapsed = ((Date.now() - started) / 1000).toFixed(0);
+  console.log(`\n${results.length}/${opts.boards.length} clips in ${elapsed}s `
+    + `(${opts.jobs} worker${opts.jobs === 1 ? '' : 's'}, pace ${opts.pace}, speed ${opts.speed})`);
+  for (const r of results.sort((a, b) => a.board.localeCompare(b.board))) {
+    const over = r.seconds > 15 ? '  OVER 15s' : '';
+    console.log(`  ${r.board.padEnd(14)} ${r.seconds.toFixed(2)}s  ${(r.size / 1024 / 1024).toFixed(1)} MB${over}`);
+  }
+
+  process.exit(results.length === opts.boards.length ? 0 : 1);
 }
 
 main();
