@@ -6,8 +6,8 @@
 // hover states, clicks and focus behave exactly as they do for a user; the
 // overlay is only what the recording shows.
 
-import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawn } from 'node:child_process';
+import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -574,7 +574,7 @@ export class Capture {
 }
 
 // ----------------------------------------------------------------- encoding
-export function encode(frames, outBase, { fps, speed = 1, webm = false }) {
+export function encode(frames, outBase, { fps, speed = 1, webm = false, loopFade = 0 }) {
   if (frames.length < 2) throw new Error('Not enough frames captured');
   const dir = `${outBase}-frames`;
   rmSync(dir, { recursive: true, force: true });
@@ -605,6 +605,42 @@ export function encode(frames, outBase, { fps, speed = 1, webm = false }) {
     proc.on('close', (code) => (code === 0 ? resolve() : reject(new Error(err.slice(-800)))));
   });
 
+  const probeDuration = (file) => {
+    try {
+      return Number(execFileSync('ffprobe', [
+        '-v', 'error', '-select_streams', 'v:0',
+        '-show_entries', 'stream=duration', '-of', 'csv=p=0', file,
+      ], { encoding: 'utf8' }).trim());
+    } catch {
+      return 0;
+    }
+  };
+
+  // Seamless loop: drop the head X seconds, then crossfade the tail into those
+  // head frames so the output ends on exactly the frame it starts on. X is
+  // capped so short clips keep most of their content.
+  const loopPass = async (file) => {
+    const duration = probeDuration(file);
+    if (!(duration > 0)) return;
+    const fade = Math.min(loopFade, Math.max(0.1, duration / 6));
+    if (duration - 2 * fade < 0.5) return;
+    const tmp = `${file}.base.mp4`;
+    rmSync(tmp, { force: true });
+    renameSync(file, tmp);
+    await run([
+      '-y', '-i', tmp,
+      '-filter_complex',
+      `[0:v]split=2[c1][c2];`
+      + `[c1]trim=start=${fade.toFixed(3)}:end=${duration.toFixed(3)},setpts=PTS-STARTPTS[main];`
+      + `[c2]trim=start=0:end=${fade.toFixed(3)},setpts=PTS-STARTPTS[head];`
+      + `[main][head]xfade=transition=fade:duration=${fade.toFixed(3)}:`
+      + `offset=${(duration - 2 * fade).toFixed(3)}[v]`,
+      '-map', '[v]', '-c:v', 'libx264', '-preset', 'medium', '-crf', '20',
+      '-pix_fmt', 'yuv420p', '-movflags', '+faststart', file,
+    ]);
+    rmSync(tmp, { force: true });
+  };
+
   const common = ['-f', 'concat', '-safe', '0', '-i', path.join(dir, 'list.txt')];
 
   return (async () => {
@@ -613,11 +649,19 @@ export function encode(frames, outBase, { fps, speed = 1, webm = false }) {
       '-c:v', 'libx264', '-preset', 'medium', '-crf', '20',
       '-movflags', '+faststart', `${outBase}.mp4`,
     ]);
+    if (loopFade > 0) await loopPass(`${outBase}.mp4`);
     if (webm) {
-      await run([
-        '-y', ...common, '-vf', `setpts=PTS/${speed},fps=${fps}`, '-c:v', 'libvpx-vp9',
-        '-b:v', '0', '-crf', '34', '-row-mt', '1', `${outBase}.webm`,
-      ]);
+      if (loopFade > 0) {
+        await run([
+          '-y', '-i', `${outBase}.mp4`, '-c:v', 'libvpx-vp9',
+          '-b:v', '0', '-crf', '34', '-row-mt', '1', `${outBase}.webm`,
+        ]);
+      } else {
+        await run([
+          '-y', ...common, '-vf', `setpts=PTS/${speed},fps=${fps}`, '-c:v', 'libvpx-vp9',
+          '-b:v', '0', '-crf', '34', '-row-mt', '1', `${outBase}.webm`,
+        ]);
+      }
     }
     await run([
       '-y', '-ss', '1.5', '-i', `${outBase}.mp4`, '-frames:v', '1', `${outBase}.jpg`,

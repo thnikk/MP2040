@@ -49,6 +49,7 @@ function parseArgs(argv) {
     pace: 0.64,
     cut: 'listing',
     jobs: 3,
+    loopFade: 0,
     webm: false,
   };
   for (let i = 0; i < argv.length; i += 1) {
@@ -64,6 +65,7 @@ function parseArgs(argv) {
     else if (arg === '--pace') opts.pace = Number(argv[++i]);
     else if (arg === '--cut') opts.cut = argv[++i];
     else if (arg === '--jobs') opts.jobs = Number(argv[++i]);
+    else if (arg === '--loop') opts.loopFade = 0.35;
     else if (arg === '--webm') opts.webm = true;
     else throw new Error(`Unknown argument: ${arg}`);
   }
@@ -150,6 +152,7 @@ async function renderBoard(cap, board, opts, base) {
   await encode(frames, out, {
     fps: opts.fps,
     speed: opts.speed,
+    loopFade: opts.loopFade,
     webm: opts.webm,
   });
   const seconds = mp4Duration(`${out}.mp4`);
