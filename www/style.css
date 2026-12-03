@@ -725,13 +725,17 @@ select.btn-small:hover {
   border-color: transparent;
 }
 
-/* Per-profile unsaved-changes dot: top-right of the tab (the boot indicator
-   already uses ::after, so the dirty dot uses ::before). */
+/* Per-profile unsaved-changes dot: centred in the tab's right rounded cap
+   (the boot indicator already uses ::after, so the dirty dot uses ::before).
+   The tab is 38px tall with a 1px border, so its cap centre is 19px in from
+   the border edge; anchoring the 8px dot 14px from the padding edge puts its
+   centre exactly there, and keeps it centred on the cap at any scale. */
 .profile-tab.dirty::before {
   content: '';
   position: absolute;
-  top: 6px;
-  right: 10px;
+  top: 50%;
+  right: 14px;
+  transform: translateY(-50%);
   width: 8px;
   height: 8px;
   border-radius: 50%;
