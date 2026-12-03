@@ -3,6 +3,7 @@
 //   node tools/capture/render.mjs                          # all boards, 3 workers
 //   node tools/capture/render.mjs --boards MegaTouch       # one board
 //   node tools/capture/render.mjs --pace 0.68              # 15s listing cut
+//   node tools/capture/render.mjs --fit                    # fill the 3:2 frame
 //   node tools/capture/render.mjs --theme light --webm
 //
 // Each worker owns a Vite mock and a headless Chromium on its own ports, so
@@ -50,6 +51,8 @@ function parseArgs(argv) {
     cut: 'listing',
     jobs: 3,
     loopFade: 0,
+    fit: false,
+    fitMax: 0,
     webm: false,
   };
   for (let i = 0; i < argv.length; i += 1) {
@@ -66,10 +69,18 @@ function parseArgs(argv) {
     else if (arg === '--cut') opts.cut = argv[++i];
     else if (arg === '--jobs') opts.jobs = Number(argv[++i]);
     else if (arg === '--loop') opts.loopFade = 0.35;
-    else if (arg === '--webm') opts.webm = true;
+    else if (arg === '--fit') opts.fit = true;
+    else if (arg === '--fit-max') {
+      opts.fit = true;
+      opts.fitMax = Number(argv[++i]);
+    } else if (arg === '--webm') opts.webm = true;
     else throw new Error(`Unknown argument: ${arg}`);
   }
   if (!(opts.pace > 0) || !(opts.speed > 0)) throw new Error('Pace and speed must be positive');
+  if (!(opts.fitMax >= 0)) throw new Error('--fit-max must be a number >= 0');
+  if (opts.fit && Math.abs(opts.width / opts.height - 1.5) > 0.001) {
+    throw new Error('--fit needs a 3:2 output (for example 1620x1080)');
+  }
   opts.jobs = Math.max(1, Math.min(opts.jobs, opts.boards.length));
   return opts;
 }
@@ -252,7 +263,8 @@ async function main() {
 
   const elapsed = ((Date.now() - started) / 1000).toFixed(0);
   console.log(`\n${results.length}/${opts.boards.length} clips in ${elapsed}s `
-    + `(${opts.jobs} worker${opts.jobs === 1 ? '' : 's'}, pace ${opts.pace}, speed ${opts.speed})`);
+    + `(${opts.jobs} worker${opts.jobs === 1 ? '' : 's'}, pace ${opts.pace}, speed ${opts.speed}`
+    + `${opts.fit ? ', fit' : ''})`);
   for (const r of results.sort((a, b) => a.board.localeCompare(b.board))) {
     const over = r.seconds > 15 ? '  OVER 15s' : '';
     console.log(`  ${r.board.padEnd(14)} ${r.seconds.toFixed(2)}s  ${(r.size / 1024 / 1024).toFixed(1)} MB${over}`);

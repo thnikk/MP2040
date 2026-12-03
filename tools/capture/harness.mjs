@@ -150,6 +150,8 @@ function installOverlay() {
   document.getElementById('cap-ripple')?.remove();
   const style = document.createElement('style');
   style.textContent = `
+    /* Overlays are siblings of <body>, outside the --fit transform, so their
+       coordinates stay in output pixels and getBoundingClientRect lines up. */
     #cap-cursor { position: fixed; left: 0; top: 0; width: 26px; height: 30px;
       z-index: 2147483647; pointer-events: none; margin: -2px 0 0 -2px;
       filter: drop-shadow(0 2px 4px rgba(0,0,0,.45)); }
@@ -255,12 +257,12 @@ function installOverlay() {
   const card = document.createElement('div');
   card.id = 'cap-card';
   card.className = 'at-bottom';
-  document.body.appendChild(cursor);
-  document.body.appendChild(ripple);
-  document.body.appendChild(card);
+  document.documentElement.appendChild(cursor);
+  document.documentElement.appendChild(ripple);
+  document.documentElement.appendChild(card);
   const picker = document.createElement('div');
   picker.id = 'cap-picker';
-  document.body.appendChild(picker);
+  document.documentElement.appendChild(picker);
   let pickerTarget = null;
   // Keep the app's own popover open: it closes on outside mousedown, and a
   // closed popover ignores the input event we are about to fire.
@@ -332,8 +334,16 @@ function installOverlay() {
 
 // -------------------------------------------------------------- page driver
 export class Capture {
-  constructor(cdp, { width, height, fps, version, pace = 1 }) {
+  constructor(cdp, {
+    width, height, fps, version, pace = 1, fit = false, fitMax = 0,
+  }) {
     this.cdp = cdp;
+    // Output size: the screencast caps and the 3:2 target. `width`/`height`
+    // are the live viewport, which `--fit` shrinks per board.
+    this.outWidth = width;
+    this.outHeight = height;
+    this.fit = fit;
+    this.fitMax = fitMax;
     this.width = width;
     this.height = height;
     this.fps = fps;
@@ -347,19 +357,99 @@ export class Capture {
     this.recording = false;
   }
 
+  async setViewport(width, height) {
+    this.width = width;
+    this.height = height;
+    await this.cdp.send('Emulation.setDeviceMetricsOverride', {
+      width,
+      height,
+      deviceScaleFactor: 2,
+      mobile: false,
+    });
+  }
+
   async setup({ theme = 'dark' } = {}) {
     const { cdp } = this;
     await cdp.send('Page.enable');
     await cdp.send('Runtime.enable');
-    await cdp.send('Emulation.setDeviceMetricsOverride', {
-      width: this.width,
-      height: this.height,
-      deviceScaleFactor: 2,
-      mobile: false,
-    });
+    await this.setViewport(this.outWidth, this.outHeight);
     await cdp.send('Emulation.setEmulatedMedia', {
       features: [{ name: 'prefers-color-scheme', value: theme }],
     });
+  }
+
+  // Natural height of the Layout page (nav + main + footer) at the output
+  // viewport. Measured from the page itself rather than the actions row, which
+  // is sticky and reports the viewport bottom once the content overflows.
+  async pageHeight() {
+    const p = await this.cdp.evaluate(`(() => {
+      const nav = document.querySelector('.navigation');
+      const page = document.querySelector('#page-layout');
+      const main = document.querySelector('main');
+      const footer = document.querySelector('footer.footer');
+      if (!nav || !page || !main || !footer) return null;
+      const cs = getComputedStyle(main);
+      return {
+        nav: nav.getBoundingClientRect().height,
+        page: page.getBoundingClientRect().height,
+        padTop: parseFloat(cs.paddingTop) || 0,
+        padBottom: parseFloat(cs.paddingBottom) || 0,
+        footer: footer.getBoundingClientRect().height,
+      };
+    })()`);
+    if (!p) return null;
+    return p.nav + p.padTop + p.page + p.padBottom + p.footer;
+  }
+
+  // Scale the page up so it fills the frame instead of leaving a band above
+  // the footer. A transform is used rather than a smaller emulated viewport:
+  // the screencast captures at CSS-viewport size, so shrinking the viewport
+  // lowers the file resolution. The layout viewport stays 1620x1080 and the
+  // body lays out at the inverse size, which keeps vh-based rules (the key
+  // modal's 90vh cap) at their normal values.
+  async applyFit() {
+    const natural = await this.pageHeight();
+    if (!(natural > 0)) return;
+    let scale = this.fitMax > 0
+      ? Math.min(this.outHeight / natural, this.fitMax)
+      : this.outHeight / natural;
+
+    const apply = (s) => this.cdp.evaluate(`(() => {
+      document.getElementById('cap-fit')?.remove();
+      const st = document.createElement('style');
+      st.id = 'cap-fit';
+      st.textContent = \`
+        html { background: var(--page-bg) !important; }
+        body {
+          width: ${this.outWidth / s}px !important;
+          min-height: ${this.outHeight / s}px !important;
+          transform: scale(${s});
+          transform-origin: top left;
+        }
+      \`;
+      document.head.appendChild(st);
+      return true;
+    })()`);
+
+    for (let i = 0; i < 3; i += 1) {
+      await apply(scale);
+      // Let the app's resize handlers settle before trusting the result.
+      await this.cdp.evaluate(
+        'new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))',
+      );
+      await sleep(120);
+      // A pixel of subpixel rounding is harmless; a taller page means the
+      // measured height was short and the scale needs to come down.
+      const bottom = await this.cdp.evaluate(
+        "document.querySelector('footer.footer').getBoundingClientRect().bottom",
+      );
+      if (bottom <= this.outHeight + 0.5 || this.fitMax > 0) break;
+      scale = this.outHeight / (bottom / scale);
+    }
+    if (process.env.CAP_DEBUG) {
+      console.error(`  [fit] scale ${scale.toFixed(3)} `
+        + `(body ${(this.outWidth / scale).toFixed(1)}x${(this.outHeight / scale).toFixed(1)})`);
+    }
   }
 
   async goto(url) {
@@ -393,6 +483,7 @@ export class Capture {
         return true;
       })()`);
     }
+    if (this.fit) await this.applyFit();
     await this.cdp.evaluate(
       `window.__capSetCursor(${this.pos.x}, ${this.pos.y}); true`,
     );
@@ -415,8 +506,8 @@ export class Capture {
     await cdp.send('Page.startScreencast', {
       format: 'jpeg',
       quality: 92,
-      maxWidth: this.width,
-      maxHeight: this.height,
+      maxWidth: this.outWidth,
+      maxHeight: this.outHeight,
       everyNthFrame: 1,
     });
   }
