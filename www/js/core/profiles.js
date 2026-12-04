@@ -77,6 +77,8 @@ function cloneProfile(p) {
   return {
     keycodes: (p.keycodes || []).slice(),
     modifierMasks: (p.modifierMasks || []).slice(),
+    gamepadMasks: (p.gamepadMasks || []).slice(),
+    macroIndices: (p.macroIndices || []).slice(),
     midiNotes: (p.midiNotes || new Array(30).fill(0)).slice(),
     midiVelocities: (p.midiVelocities || new Array(30).fill(0)).slice(),
     // @SCREENPAD_START@
@@ -96,6 +98,8 @@ function cloneProfile(p) {
 function applyProfileToOptions(profile, options) {
   options.keycodes = profile.keycodes.slice();
   options.modifierMasks = profile.modifierMasks.slice();
+  options.gamepadMasks = (profile.gamepadMasks || []).slice();
+  options.macroIndices = (profile.macroIndices || []).slice();
   options.midiNotes = profile.midiNotes.slice();
   options.midiVelocities = profile.midiVelocities.slice();
   // @SCREENPAD_START@
@@ -121,6 +125,8 @@ function applyProfileToOptions(profile, options) {
 function applyOptionsToProfile(options, profile) {
   profile.keycodes = options.keycodes.slice();
   profile.modifierMasks = options.modifierMasks.slice();
+  profile.gamepadMasks = (options.gamepadMasks || []).slice();
+  profile.macroIndices = (options.macroIndices || []).slice();
   profile.midiNotes = options.midiNotes.slice();
   profile.midiVelocities = options.midiVelocities.slice();
   // @SCREENPAD_START@
@@ -215,6 +221,8 @@ function profileEdited() {
   const len = Math.max(
     a.keycodes.length, b.keycodes.length,
     a.modifierMasks.length, b.modifierMasks.length,
+    a.gamepadMasks.length, b.gamepadMasks.length,
+    a.macroIndices.length, b.macroIndices.length,
     a.midiNotes.length, b.midiNotes.length,
     a.midiVelocities.length, b.midiVelocities.length,
     a.led.ledNormalColors.length, b.led.ledNormalColors.length,
@@ -232,6 +240,8 @@ function profileEdited() {
   return !(
     same(a.keycodes, b.keycodes) &&
     same(a.modifierMasks, b.modifierMasks) &&
+    same(a.gamepadMasks, b.gamepadMasks) &&
+    same(a.macroIndices, b.macroIndices) &&
     same(a.midiNotes, b.midiNotes) &&
     same(a.midiVelocities, b.midiVelocities) &&
     // @SCREENPAD_START@

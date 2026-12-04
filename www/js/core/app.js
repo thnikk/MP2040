@@ -194,7 +194,8 @@ function buildOptionsBody() {
 // Default") is a real global setting and is included.
 
 // Global-only view of the save payload: everything except per-profile fields
-// (key mappings, MIDI channel/velocity, per-key LED colors) and profileIndex.
+// (key mappings, gamepad masks, macro triggers, MIDI channel/velocity, per-key
+// LED colors) and profileIndex.
 // Deep-copied so the snapshot is independent of the live arrays: saveKeyModal
 // and the macro editor mutate currentOptions' arrays in place, which would
 // otherwise change the snapshot too and hide the edit.
@@ -203,8 +204,6 @@ function buildGlobalState() {
   const { ledMode: _ledMode, ledNormalColors: _ln, ledPressedColors: _lp, ...led } = body.led || {};
   return JSON.parse(JSON.stringify({
     macros: body.macros,
-    macroIndices: body.macroIndices,
-    gamepadMasks: body.gamepadMasks,
     defaultInputMode: body.defaultInputMode,
     debounceInterval: body.debounceInterval,
     touchMargin: body.touchMargin,
@@ -261,10 +260,12 @@ function slotDirty(i) {
   return JSON.stringify(cloneProfile(profiles[i])) !== JSON.stringify(savedProfiles[i]);
 }
 
-// Board-mapping part of a profile (keycodes, modifiers, MIDI notes,
-// velocities): the working copy vs its slot, and slots vs the snapshot.
+// Board-mapping part of a profile: keycodes, modifiers, gamepad masks, macro
+// triggers, MIDI notes/velocities and per-key icons. The working copy vs its
+// slot, and slots vs the snapshot.
 function boardFieldsOf(p) {
-  return [p.keycodes || [], p.modifierMasks || [], p.midiNotes || [], p.midiVelocities || [], p.iconIds || []];
+  return [p.keycodes || [], p.modifierMasks || [], p.gamepadMasks || [],
+    p.macroIndices || [], p.midiNotes || [], p.midiVelocities || [], p.iconIds || []];
 }
 
 function workingBoardEdited() {
@@ -359,8 +360,7 @@ function sectionDirty(id) {
     case 'profile-section':
       return !subsetEq(g, sg, ['activeProfile']);
     case 'board-section':
-      return workingBoardEdited() || anySlotBoardDirty() ||
-        !subsetEq(g, sg, ['macroIndices', 'gamepadMasks']);
+      return workingBoardEdited() || anySlotBoardDirty();
     case 'led-section':
       return workingLedProfileEdited() || anySlotLedProfileDirty() ||
         !ledSubsetEq(g, sg, LED_GLOBAL_KEYS);
@@ -562,6 +562,15 @@ function readDraft() {
       clearDraft();
       return null;
     }
+    // Drafts written before gamepad masks / macro triggers moved into the
+    // profiles don't carry those arrays. Discard them: restoring would show an
+    // empty gamepad map and a later save would not fix the board silently.
+    const stale = [d.working, ...d.slots].some((p) =>
+      !Array.isArray(p.gamepadMasks) || !Array.isArray(p.macroIndices));
+    if (stale) {
+      clearDraft();
+      return null;
+    }
     return d;
   } catch (e) {
     return null;
@@ -579,10 +588,6 @@ function buildBoardGlobals(options) {
   const display = options.display || {};
   return {
     macros: options.macros || [],
-    macroIndices: Array.isArray(options.macroIndices)
-      ? options.macroIndices.slice()
-      : new Array(128).fill(0),
-    gamepadMasks: options.gamepadMasks || [],
     defaultInputMode: parseInt(options.defaultInputMode ?? 1, 10),
     debounceInterval: options.debounceInterval ?? 5,
     touchMargin: options.touchMargin ?? 15,
@@ -663,9 +668,7 @@ function applyDraftToOptions(options, d) {
   options.profiles = (d.slots || []).map(cloneProfile);
   options.activeProfile = (Number.isInteger(d.activeProfile) &&
     d.activeProfile >= 0 && d.activeProfile < PROFILE_COUNT) ? d.activeProfile : 0;
-  options.macroIndices = g.macroIndices || [];
   options.macros = g.macros || [];
-  options.gamepadMasks = g.gamepadMasks || [];
   options.defaultInputMode = g.defaultInputMode ?? 1;
   options.debounceInterval = g.debounceInterval ?? 5;
   options.touchMargin = g.touchMargin ?? 15;
@@ -954,8 +957,9 @@ async function load() {
   // keeps a firmware update from reusing stale cached copies. Set before
   // anything below fetches (board view, prefetch).
   assetVersion = [version.firmwareVersion, version.gitCommit].filter(Boolean).join('+');
-  // Global macros: per-key triggers and the M1-M8 definitions. Default to
-  // empty for old firmware responses that don't carry the fields.
+  // Working copy of the active profile's macro triggers plus the global M1-M8
+  // definitions. Default to empty for old firmware responses that don't carry
+  // the fields.
   currentOptions.macroIndices = Array.isArray(options.macroIndices)
     ? options.macroIndices.slice()
     : new Array(128).fill(0);
@@ -1904,7 +1908,6 @@ function exportSettings() {
     activeProfile,
     defaultInputMode: currentOptions.defaultInputMode ?? 1,
     serialConfigEnabled: currentOptions.serialConfigEnabled === true,
-    macroIndices: currentOptions.macroIndices || [],
     macros: currentOptions.macros || [],
     gamepad: {
       socdMode: currentOptions.gamepad?.socdMode ?? 0,
@@ -1917,7 +1920,6 @@ function exportSettings() {
       ringScrollAxis: currentOptions.ring?.ringScrollAxis ?? 0,
       ringMidiBehavior: currentOptions.ring?.ringMidiBehavior ?? 1,
     },
-    gamepadMasks: currentOptions.gamepadMasks || [],
     led: {
       ledTimeout: currentOptions.led?.ledTimeout ?? 0,
       statusLedEnabled: currentOptions.led?.statusLedEnabled ?? true,
@@ -1963,10 +1965,6 @@ async function importSettings(file) {
         keyboardModifierMasks: [...(profiles[0]?.modifierMasks ?? currentOptions?.modifierMasks ?? [])],
       };
       const converted = convertGp2040Backup(data, keyCount, fallbackProfile);
-      if (!data.pins && !Array.isArray(data.profiles?.alternativePinMappings)) {
-        converted.payload.gamepadMasks = Array.from(
-          { length: keyCount }, (_, i) => currentOptions?.gamepadMasks?.[i] ?? 0);
-      }
       data = converted.payload;
       summaryText = gp2040SummaryText(converted.summary);
     } catch (e) {
@@ -1984,10 +1982,8 @@ async function importSettings(file) {
   const led = data.led || {};
   const globals = {
     // Converted GP2040-th payloads omit macros (no equivalent), leaving the
-    // board's macros untouched; MP2040 exports always carry both keys.
-    ...(data.macros !== undefined || data.macroIndices !== undefined
-      ? { macroIndices: data.macroIndices || [], macros: data.macros || [] }
-      : {}),
+    // board's macro definitions untouched; MP2040 exports always carry them.
+    ...(data.macros !== undefined ? { macros: data.macros || [] } : {}),
     defaultInputMode: data.defaultInputMode ?? 1,
     serialConfigEnabled: data.serialConfigEnabled === true,
     activeProfile: Number.isInteger(data.activeProfile) ? data.activeProfile : 0,
@@ -2002,7 +1998,6 @@ async function importSettings(file) {
       ringScrollAxis: Number.isInteger(data.ring?.ringScrollAxis) ? data.ring.ringScrollAxis : 0,
       ringMidiBehavior: Number.isInteger(data.ring?.ringMidiBehavior) ? data.ring.ringMidiBehavior : 1,
     },
-    gamepadMasks: data.gamepadMasks || [],
     // Converted GP2040-th payloads carry the debounce delay; MP2040 exports
     // don't (web UI edits it separately). Both firmware and mock honor it.
     ...(Number.isInteger(data.debounceInterval) ? { debounceInterval: data.debounceInterval } : {}),
@@ -2014,6 +2009,13 @@ async function importSettings(file) {
         profileIndex: i,
         keycodes: p.keycodes || [],
         modifierMasks: p.modifierMasks || [],
+        // Per-profile gamepad masks / macro triggers. Files exported before
+        // these became per-profile fields carry them once, globally: fall back
+        // to that copy so an old export still restores them.
+        ...(Array.isArray(p.gamepadMasks) ? { gamepadMasks: p.gamepadMasks }
+          : (Array.isArray(data.gamepadMasks) ? { gamepadMasks: data.gamepadMasks } : {})),
+        ...(Array.isArray(p.macroIndices) ? { macroIndices: p.macroIndices }
+          : (Array.isArray(data.macroIndices) ? { macroIndices: data.macroIndices } : {})),
         midiNotes: p.midiNotes || [],
         midiVelocities: p.midiVelocities || [],
         midi: p.midi || {},

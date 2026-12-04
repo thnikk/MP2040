@@ -240,6 +240,23 @@ static void writeProfileJson(JsonObject obj, const Profile* profile)
     midi["channel"] = channel;
     midi["velocity"] = velocity;
 
+    // Per-profile gamepad control masks and per-key macro triggers. Fall back
+    // to the working copy for a slot that predates these fields.
+    const GamepadMapping& gm = (profile && profile->has_gamepadMapping)
+        ? profile->gamepadMapping : config.gamepadMapping;
+    const uint32_t* macroSource = (profile && profile->macroIndices_count > 0)
+        ? profile->macroIndices : config.macroIndices;
+    const pb_size_t macroCount = (profile && profile->macroIndices_count > 0)
+        ? profile->macroIndices_count : config.macroIndices_count;
+    JsonArray gamepadMasks = obj.createNestedArray("gamepadMasks");
+    JsonArray macroIndices = obj.createNestedArray("macroIndices");
+    const uint32_t keyCount = Storage::getInstance().getKeyCount();
+    for (Pin_t pin = 0; pin < (Pin_t)keyCount; pin++)
+    {
+        gamepadMasks.add(pin < (Pin_t)gm.masks_count ? gm.masks[pin] : 0);
+        macroIndices.add(pin < (Pin_t)macroCount ? macroSource[pin] : 0);
+    }
+
     const LEDOptions& lo = config.ledOptions;
     JsonObject led = obj.createNestedObject("led");
     led["ledMode"] = (profile && profile->has_ledMode) ? profile->ledMode : lo.ledMode;
@@ -247,7 +264,6 @@ static void writeProfileJson(JsonObject obj, const Profile* profile)
     // legacy configs = the UI falls back to the global colors).
     JsonArray ledNormalColors = led.createNestedArray("ledNormalColors");
     JsonArray ledPressedColors = led.createNestedArray("ledPressedColors");
-    const uint32_t keyCount = Storage::getInstance().getKeyCount();
     for (Pin_t pin = 0; pin < (Pin_t)keyCount && pin < (Pin_t)km.ledNormalColors_count; pin++)
         ledNormalColors.add(km.ledNormalColors[pin]);
     for (Pin_t pin = 0; pin < (Pin_t)keyCount && pin < (Pin_t)km.ledPressedColors_count; pin++)
@@ -295,7 +311,8 @@ std::string getOptions()
         iconIds.add(pin < (Pin_t)keyMapping.iconIds_count ? keyMapping.iconIds[pin] : 0);
 #endif
 
-    // Global macro triggers (per-key, 0 = none) and definitions (M1-M8).
+    // Working copy of the active profile's macro triggers (per-key, 0 = none)
+    // and the global macro definitions (M1-M8).
     JsonArray macroIndices = doc.createNestedArray("macroIndices");
     for (Pin_t pin = 0; pin < (Pin_t)keyCount; pin++)
         macroIndices.add(pin < (Pin_t)config.macroIndices_count ? config.macroIndices[pin] : 0);
@@ -534,16 +551,17 @@ std::string setOptions()
         keyMapping.iconIds[pin] = iconIds[pin] | 0;
 #endif
 
-    // Gamepad control mapping is global (not per-profile), written every call
-    // like the other global fields.
+    // Per-profile gamepad control mapping: written into the edited profile,
+    // like the key mapping above. The working top-level copy is refreshed by
+    // applyActiveProfile() below when this is the active profile.
     JsonArray gamepadMasks = doc["gamepadMasks"];
     pb_size_t gamepadMasksCount = gamepadMasks.size() > MAX_KEYS ? MAX_KEYS : gamepadMasks.size();
     if (gamepadMasksCount > 0)
     {
-        GamepadMapping& gamepadMapping = Storage::getInstance().getGamepadMapping();
-        Storage::getInstance().setGamepadMappingCount(gamepadMasksCount);
+        profile.has_gamepadMapping = true;
+        profile.gamepadMapping.masks_count = gamepadMasksCount;
         for (Pin_t pin = 0; pin < (Pin_t)gamepadMasksCount; pin++)
-            gamepadMapping.masks[pin] = gamepadMasks[pin];
+            profile.gamepadMapping.masks[pin] = gamepadMasks[pin];
     }
 
     if (doc["defaultInputMode"].is<int>())
@@ -603,12 +621,15 @@ std::string setOptions()
     if (doc["serialConfigEnabled"].is<bool>())
         Storage::getInstance().setSerialConfigEnabled(doc["serialConfigEnabled"].as<bool>());
 
-    // Global macros: per-key triggers and the definitions (M1-M8). Not
-    // profile-scoped, so they're written straight into the top-level config.
+    // Macro definitions are global (M1-M8), but the per-key triggers belong to
+    // the edited profile. An absent key leaves the profile's triggers alone.
     JsonArray macroIndices = doc["macroIndices"];
-    config.macroIndices_count = macroIndices.size() > MAX_KEYS ? MAX_KEYS : macroIndices.size();
-    for (Pin_t pin = 0; pin < (Pin_t)config.macroIndices_count; pin++)
-        config.macroIndices[pin] = macroIndices[pin].as<uint32_t>();
+    if (!macroIndices.isNull())
+    {
+        profile.macroIndices_count = macroIndices.size() > MAX_KEYS ? MAX_KEYS : macroIndices.size();
+        for (Pin_t pin = 0; pin < (Pin_t)profile.macroIndices_count; pin++)
+            profile.macroIndices[pin] = macroIndices[pin].as<uint32_t>();
+    }
 
     JsonArray macros = doc["macros"];
     config.macros_count = 0;

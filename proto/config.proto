@@ -24,7 +24,8 @@ message KeyMapping
 // Gamepad control mapping for the gamepad input modes (XInput / Switch Pro).
 // Stored separately from the keyboard KeyMapping so a pin can carry a keyboard
 // key, a MIDI note, AND gamepad controls independently (each mode uses what it
-// needs). Global (not per-profile), like the other gamepad options.
+// needs). Per profile (see Profile.gamepadMapping); the Config-level copy is
+// the active profile's working copy, like Config.keyMapping.
 message GamepadMapping
 {
     // Per-pin gamepad control mask. Bit 0 = dpad up, 1 = down, 2 = left,
@@ -73,7 +74,7 @@ message MacroStep
 
 // A macro: an ordered key sequence played while its trigger key is held,
 // looping from the last step back to the first. Definitions are global
-// (shared across profiles); per-key triggers live in Config.macroIndices.
+// (shared across profiles); per-key triggers live in Profile.macroIndices.
 message Macro
 {
     repeated MacroStep steps = 1 [(nanopb).max_count = 32];
@@ -159,17 +160,24 @@ message LEDOptions
     optional uint32 statusLedBrightnessMaximum = 19;
 }
 
-// A profile: a full key mapping plus the per-profile MIDI options and LED
-// theme scalars. profiles[0] is the base; profiles[1-3] are alternates. The
-// active profile is copied into the top-level keyMapping / midiOptions /
-// ledOptions at boot (the top-level fields act as the working copy that the
-// drivers read). Speed, brightness and the normal/pressed colors are global
-// (per-mode in LEDOptions), not per-profile.
+// A profile: a full key mapping (keyboard, MIDI, gamepad controls and macro
+// triggers) plus the per-profile MIDI options and LED theme scalars.
+// profiles[0] is the base; profiles[1-3] are alternates. The active profile is
+// copied into the top-level keyMapping / gamepadMapping / macroIndices /
+// midiOptions / ledOptions at boot (the top-level fields act as the working
+// copy that the drivers read). Speed, brightness and the normal/pressed colors
+// are global (per-mode in LEDOptions), not per-profile.
 message Profile
 {
     optional KeyMapping keyMapping = 1;
     optional MIDIOptions midiOptions = 2;
     optional uint32 ledMode = 3;
+    // Per-profile gamepad control mapping; the top-level Config copy is the
+    // active profile's working copy.
+    optional GamepadMapping gamepadMapping = 4;
+    // Per-key macro trigger assignment (1-8 = macro M1-M8, 0 = no macro) for
+    // this profile. The macro definitions themselves are global (Config.macros).
+    repeated uint32 macroIndices = 5 [(nanopb).max_count = 128];
 }
 
 message Config
@@ -183,17 +191,19 @@ message Config
     optional InputMode defaultInputMode = 4;
     optional MIDIOptions midiOptions = 5;
     // All four profiles (index 0 = base). The active profile is copied into the
-    // top-level keyMapping/midiOptions/ledOptions at boot.
+    // top-level keyMapping/gamepadMapping/macroIndices/midiOptions/ledOptions at
+    // boot.
     repeated Profile profiles = 6 [(nanopb).max_count = 4];
     // Boot-time profile selection (0-3, index into profiles).
     optional uint32 activeProfile = 7;
     // Global macro definitions (M1-M8). Per-key triggers reference these by
-    // 1-based index (Config.macroIndices). Stored in Config (not a profile)
-    // so all profiles share the same macro set.
+    // 1-based index (Config.macroIndices / Profile.macroIndices). Stored in
+    // Config (not a profile) so all profiles share the same macro set.
     repeated Macro macros = 8 [(nanopb).max_count = 8];
     // Per-key macro trigger assignment (1-8 = macro M1-M8, 0 = no macro). When
     // set, the pin plays the macro (loop-while-held) instead of its keycode /
-    // modifier mask. Global like the macro definitions themselves.
+    // modifier mask. Per profile (Profile.macroIndices); this Config-level copy
+    // is the active profile's working copy. The definitions are global.
     repeated uint32 macroIndices = 9 [(nanopb).max_count = 128];
     // Key debounce interval in ms (0 = apply raw state immediately). Global.
     optional uint32 debounceInterval = 10;
@@ -229,7 +239,8 @@ message Config
     // uses the Xbox layout.
     optional bool useNintendoLayout = 16;
     // Per-pin gamepad control mapping (independent of the keyboard / MIDI
-    // key mapping, see GamepadMapping).
+    // key mapping, see GamepadMapping). Working copy of the active profile's
+    // mapping; the stored per-profile copies live in Profile.gamepadMapping.
     optional GamepadMapping gamepadMapping = 17;
     // Touch ring per-mode behavior (see RingOptions).
     optional RingOptions ringOptions = 18;

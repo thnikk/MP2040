@@ -141,7 +141,9 @@ function gpGamepadMask(pin) {
 // One GP2040-th pin-mapping section (pins or an alternativePinMappings entry)
 // → MP2040 profile body. Arrays are sized to the target board's key count;
 // GP2040-th pins are GPIO-indexed (0-29), so entries past pin 29 are zero.
-function gpConvertProfile(section, ledTheme, keyCount) {
+// `includeGamepad` is false for a fallback section (a globals-only backup):
+// the profile then omits gamepadMasks so the board's stored mapping survives.
+function gpConvertProfile(section, ledTheme, keyCount, includeGamepad = !!section) {
   const kc = Array.isArray(section?.keyboardKeycodes) ? section.keyboardKeycodes : [];
   const km = Array.isArray(section?.keyboardModifierMasks) ? section.keyboardModifierMasks : [];
   const keycodes = [];
@@ -196,6 +198,10 @@ function gpConvertProfile(section, ledTheme, keyCount) {
     profile: {
       keycodes,
       modifierMasks,
+      // Gamepad masks are per-profile now; a fallback section means the backup
+      // holds no pin data for this profile, so omit the array (the firmware
+      // keeps the profile's stored masks rather than wiping them).
+      ...(includeGamepad ? { gamepadMasks } : {}),
       midiNotes: [],
       midiVelocities: [],
       midi: {},
@@ -245,9 +251,6 @@ function convertGp2040Backup(data, keyCount, fallbackProfile) {
     throw new Error('no pin mappings (pins/profiles) in backup');
   }
   const profiles = [];
-  // The base gamepad mapping is global in MP2040 (shared by all profiles),
-  // so only the base section's contributes.
-  let gamepadMasks = new Array(kc).fill(0);
   let totalKeys = 0;
   let totalGamepadPins = 0;
   let unmappedGamepadPins = 0;
@@ -256,8 +259,9 @@ function convertGp2040Backup(data, keyCount, fallbackProfile) {
   const staticPressed = gpStaticColor(ledTheme?.staticColorPressed);
   for (let i = 0; i < Math.min(sections.length, 4); i++) {
     const section = sections[i] || fallbackProfile;
-    const r = gpConvertProfile(section, ledTheme, kc);
-    if (i === 0) gamepadMasks = r.gamepadMasks;
+    // Only a real pin-mapping section carries gamepad data; the fallback key
+    // map must not clear the profile's stored gamepad masks.
+    const r = gpConvertProfile(section, ledTheme, kc, !!sections[i]);
     totalKeys += r.keys;
     totalGamepadPins += r.gamepadPins;
     unmappedGamepadPins += r.unmappedGamepadPins;
@@ -321,7 +325,6 @@ function convertGp2040Backup(data, keyCount, fallbackProfile) {
       ringScrollAxis: 0,
       ringMidiBehavior: 1,
     },
-    gamepadMasks,
     led,
     profiles,
   };

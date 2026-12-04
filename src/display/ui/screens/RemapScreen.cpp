@@ -384,12 +384,15 @@ void RemapScreen::discardChanges() {
 	s.getConfig().has_keyMapping = keyMappingHasSnapshot;
 	s.getGamepadMapping() = gamepadSnapshot;
 	s.getConfig().has_gamepadMapping = gamepadHasSnapshot;
-	// Keyboard/MIDI edits also mirror into the active profile's stored
-	// KeyMapping (see persistKeyboardKeyToConfig), so restore that too.
+	// Keyboard/MIDI/gamepad edits also mirror into the active profile's stored
+	// mappings (see persistKeyboardKeyToConfig / persistGamepadMaskToConfig),
+	// so restore those too.
 	Profile* profile = s.getProfile(s.getActiveProfile());
 	if (profile != nullptr) {
 		profile->keyMapping = keyMappingSnapshot;
 		profile->has_keyMapping = keyMappingHasSnapshot;
+		profile->gamepadMapping = gamepadSnapshot;
+		profile->has_gamepadMapping = gamepadHasSnapshot;
 	}
 }
 
@@ -570,8 +573,12 @@ void RemapScreen::persistKeyboardKeyToConfig(uint8_t pin) {
 }
 
 void RemapScreen::persistGamepadMaskToConfig(uint8_t pin) {
-	// GamepadMapping is global; the working copy is authoritative.
-	(void)pin;
+	Storage& s = Storage::getInstance();
+	const GamepadMapping& work = s.getGamepadMapping();
+	Profile* profile = s.getProfile(s.getActiveProfile());
+	if (profile == nullptr) return;
+	profile->has_gamepadMapping = true;
+	profile->gamepadMapping = work;
 }
 
 void RemapScreen::persistMidiNoteToConfig(uint8_t pin) {

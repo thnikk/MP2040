@@ -4023,13 +4023,15 @@ static void normalizeKeyMapping(KeyMapping& km)
     }
 }
 
-// Normalize the gamepad control mapping: pad missing entries to 0 (unmapped)
-// and seed unmapped pins from the board's GAMEPAD_IDXxx defaults. Like the
-// keyboard normalize, a pin left at 0 picks up a board default; -1 defaults
-// are the "no default" sentinel and leave the pin unmapped. Always marks the
-// mapping present (has_gamepadMapping) so the seeded defaults are visible to
-// getGamepadMask() even on a fresh/nuked config — otherwise the drivers would
-// read an all-zero mapping until the user saved via the web config.
+// Normalize the working gamepad control mapping: pad missing entries to 0
+// (unmapped) and seed unmapped pins from the board's GAMEPAD_IDXxx defaults.
+// Like the keyboard normalize, a pin left at 0 picks up a board default; -1
+// defaults are the "no default" sentinel and leave the pin unmapped. Always
+// marks the mapping present (has_gamepadMapping) so the seeded defaults are
+// visible to getGamepadMask() even on a fresh/nuked config — otherwise the
+// drivers would read an all-zero mapping until the user saved via the web
+// config. Only runs before the active profile is copied in; per-profile
+// mappings use normalizeProfileGamepadMapping() instead.
 static void normalizeGamepadMapping(Config& config)
 {
     GamepadMapping& mapping = config.gamepadMapping;
@@ -4047,6 +4049,36 @@ static void normalizeGamepadMapping(Config& config)
     config.has_gamepadMapping = true;
 }
 
+// Normalize one profile's gamepad mapping. Unlike the working copy, a profile
+// that has a stored mapping keeps its explicit zeros: a button the user
+// unmapped must stay unmapped when the profile is applied. Board defaults only
+// seed a profile with no mapping at all (a profile from a config that predates
+// this field). Always marks the mapping present so getGamepadMask() sees it.
+static void normalizeProfileGamepadMapping(Profile& profile)
+{
+    GamepadMapping& mapping = profile.gamepadMapping;
+    const bool empty = !profile.has_gamepadMapping || mapping.masks_count == 0;
+    if (empty)
+    {
+        mapping.masks_count = MAX_KEYS;
+        for (Pin_t pin = 0; pin < (Pin_t)MAX_KEYS; pin++)
+        {
+            mapping.masks[pin] = 0;
+            if (defaultGamepadMasks[pin] >= 0)
+                mapping.masks[pin] = (uint32_t)defaultGamepadMasks[pin];
+        }
+    }
+    profile.has_gamepadMapping = true;
+}
+
+// Pad a profile's macro triggers (0 = no macro) to the full key range so every
+// key can be assigned, matching the working top-level array.
+static void normalizeProfileMacroIndices(Profile& profile)
+{
+    if (profile.macroIndices_count == 0)
+        profile.macroIndices_count = MAX_KEYS;
+}
+
 // Seed all profiles (0-3) as copies of the current base mapping. Runs once for
 // configs that predate profiles so the alternates always start from a known
 // state and stay editable.
@@ -4057,6 +4089,11 @@ static void seedProfiles(Config& config)
         Profile& profile = config.profiles[i];
         profile.has_keyMapping = true;
         profile.keyMapping = config.keyMapping;
+        profile.has_gamepadMapping = true;
+        profile.gamepadMapping = config.gamepadMapping;
+        profile.macroIndices_count = config.macroIndices_count;
+        for (pb_size_t pin = 0; pin < config.macroIndices_count; pin++)
+            profile.macroIndices[pin] = config.macroIndices[pin];
         profile.has_midiOptions = true;
         profile.midiOptions = config.midiOptions;
         profile.has_ledMode = true;
@@ -4064,13 +4101,45 @@ static void seedProfiles(Config& config)
     }
 }
 
+// Give profiles that predate per-profile gamepad mappings / macro triggers a
+// copy of the working top-level mapping. That mapping is what the board was
+// actually using before profiles owned it, so an existing setup is preserved
+// instead of being replaced by the board defaults. Must run before the active
+// profile is copied to the top level.
+static void migrateProfileMappings(Config& config)
+{
+    for (pb_size_t i = 0; i < config.profiles_count; i++)
+    {
+        Profile& profile = config.profiles[i];
+        if (!profile.has_gamepadMapping || profile.gamepadMapping.masks_count == 0)
+        {
+            profile.gamepadMapping = config.gamepadMapping;
+            profile.has_gamepadMapping = true;
+        }
+        if (profile.macroIndices_count == 0)
+        {
+            profile.macroIndices_count = config.macroIndices_count;
+            for (pb_size_t pin = 0; pin < config.macroIndices_count; pin++)
+                profile.macroIndices[pin] = config.macroIndices[pin];
+        }
+    }
+}
+
 // Copy a profile into the working top-level fields. Only the per-profile data
-// (key map, MIDI options, LED theme scalars) is copied; the board properties
-// in LEDOptions stay authoritative.
+// (key map, gamepad mapping, macro triggers, MIDI options, LED theme scalars)
+// is copied; the board properties in LEDOptions stay authoritative.
 static void copyProfileToTopLevel(const Profile& profile, Config& config)
 {
     if (profile.has_keyMapping)
         config.keyMapping = profile.keyMapping;
+    if (profile.has_gamepadMapping)
+    {
+        config.gamepadMapping = profile.gamepadMapping;
+        config.has_gamepadMapping = true;
+    }
+    config.macroIndices_count = profile.macroIndices_count;
+    for (pb_size_t pin = 0; pin < profile.macroIndices_count; pin++)
+        config.macroIndices[pin] = profile.macroIndices[pin];
     if (profile.has_midiOptions)
     {
         config.midiOptions = profile.midiOptions;
@@ -4292,6 +4361,17 @@ void Storage::init() {
         config.profiles_count = 4;
         seedProfiles(config);
     }
+    // Profiles stored by a firmware where the gamepad mapping / macro triggers
+    // were still global inherit the working copy, so upgrading keeps the
+    // mapping the board was using. Then normalize each profile: an empty
+    // mapping gets the board defaults, an existing one keeps its explicit
+    // zeros (unmapped buttons stay unmapped).
+    migrateProfileMappings(config);
+    for (pb_size_t i = 0; i < config.profiles_count; i++)
+    {
+        normalizeProfileGamepadMapping(config.profiles[i]);
+        normalizeProfileMacroIndices(config.profiles[i]);
+    }
 
     // The web config pin is a physical board property, never a user setting.
     // Always use the board default so a stale stored config can't point the
@@ -4350,9 +4430,10 @@ void Storage::init() {
     // A stored active profile from an older firmware or a different board can
     // carry an empty key map, which would leave the board (and the board view
     // in the web config) with no key assignments. Normalize the working copy
-    // again so unassigned keys fall back to the board defaults.
+    // again so unassigned keys fall back to the board defaults. The gamepad
+    // mapping is already normalized per profile and copied in; re-seeding it
+    // here would resurrect buttons the user deliberately unmapped.
     normalizeKeyMapping(config.keyMapping);
-    normalizeGamepadMapping(config);
 }
 
 /**

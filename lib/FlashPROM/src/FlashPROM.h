@@ -17,7 +17,7 @@
 // The on-RAM write cache holds only the config-bearing tail of the flash
 // region, so the region size is decoupled from RAM usage. Max encoded config
 // (Config_size) + footer must fit here (checked by static_assert in Storage).
-#define EEPROM_CACHE_BYTES   0x9000           // 36k RAM cache (must be divisible by 256)
+#define EEPROM_CACHE_BYTES   0xA800           // 43k RAM cache (must be divisible by 256)
 #define EEPROM_ADDRESS_START _u(0x101F0000) // The flash region starts here; config lives at its tail
 // End of the reserved flash region (also the end of the write cache mapping).
 #define EEPROM_FLASH_TAIL    (EEPROM_ADDRESS_START + EEPROM_SIZE_BYTES)

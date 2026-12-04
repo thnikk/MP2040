@@ -55,10 +55,11 @@
       if (Array.isArray(body.midiNotes)) profile.midiNotes = body.midiNotes;
       if (Array.isArray(body.midiVelocities)) profile.midiVelocities = body.midiVelocities;
       if (fixed.colorKeypad && Array.isArray(body.iconIds)) profile.iconIds = body.iconIds;
-      // Global gamepad control mapping (not per-profile), like the firmware.
-      if (Array.isArray(body.gamepadMasks)) current.gamepadMasks = body.gamepadMasks;
-      // Global macros (shared across profiles), like the firmware.
-      if (Array.isArray(body.macroIndices)) current.macroIndices = body.macroIndices;
+      // Gamepad control masks and macro triggers are per-profile, like the
+      // firmware. The top-level copies mirror the active profile below.
+      if (Array.isArray(body.gamepadMasks)) profile.gamepadMasks = body.gamepadMasks;
+      if (Array.isArray(body.macroIndices)) profile.macroIndices = body.macroIndices;
+      // Macro definitions are global (shared across profiles).
       if (Array.isArray(body.macros)) current.macros = body.macros;
       // Global configurable hotkeys (shared across profiles), like the firmware.
       if (Array.isArray(body.hotkeys)) current.hotkeys = body.hotkeys;
@@ -122,6 +123,8 @@
       const active = slot(current.activeProfile);
       current.keycodes = active.keycodes;
       current.modifierMasks = active.modifierMasks;
+      current.gamepadMasks = active.gamepadMasks;
+      current.macroIndices = active.macroIndices;
       current.midiNotes = active.midiNotes;
       current.midiVelocities = active.midiVelocities;
       current.midi = { ...current.midi, ...active.midi };

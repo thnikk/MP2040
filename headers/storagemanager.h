@@ -177,7 +177,7 @@ public:
 		config.has_useNintendoLayout = true;
 	}
 	// Gamepad control mapping (per-pin masks), independent of the keyboard /
-	// MIDI key mapping. Global, not per-profile.
+	// MIDI key mapping. Per profile; this is the active profile's working copy.
 	GamepadMapping& getGamepadMapping() {
 		return config.gamepadMapping;
 	}
@@ -241,8 +241,9 @@ public:
 	}
 	// Profile support: all four profiles live in config.profiles (index 0 =
 	// base, 1-3 = alternates). The active profile is copied into the working
-	// top-level fields (keyMapping / midiOptions / ledOptions) at boot, which
-	// is what the drivers read. Switching takes effect on the next boot.
+	// top-level fields (keyMapping / gamepadMapping / macroIndices /
+	// midiOptions / ledOptions) at boot, which is what the drivers read.
+	// Switching takes effect on the next boot.
 	uint32_t getActiveProfile() {
 		return config.has_activeProfile ? config.activeProfile : 0;
 	}
@@ -258,7 +259,8 @@ public:
 	// including the footer. 0 when nothing has been saved yet.
 	uint32_t getEepromUsedBytes();
 	// Global macros (M1-M8). Per-key triggers reference these by 1-based
-	// index via config.macroIndices.
+	// index. The definitions are global; the triggers are per profile
+	// (Profile.macroIndices, working copy in config.macroIndices).
 	Macro* getMacros() { return config.macros; }
 	pb_size_t getMacroCount() { return config.macros_count; }
 	// Configurable hotkeys (see HotkeyEntry): simultaneous key combos that

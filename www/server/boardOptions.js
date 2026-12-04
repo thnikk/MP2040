@@ -25,6 +25,14 @@ function makeProfile(board, src = {}) {
   return {
     keycodes,
     modifierMasks,
+    // Per-profile gamepad control masks and macro triggers, seeded from the
+    // board defaults / base options.
+    gamepadMasks: Array.isArray(src.gamepadMasks)
+      ? src.gamepadMasks.slice()
+      : new Array(keyCount).fill(0),
+    macroIndices: Array.isArray(src.macroIndices)
+      ? src.macroIndices.slice()
+      : new Array(keyCount).fill(0),
     midiNotes: Array.isArray(src.midiNotes) ? src.midiNotes.slice() : new Array(keyCount).fill(0),
     midiVelocities: Array.isArray(src.midiVelocities) ? src.midiVelocities.slice() : new Array(keyCount).fill(0),
     iconIds: Array.isArray(src.iconIds)
