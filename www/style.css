@@ -267,7 +267,7 @@ html[data-theme="light"] .logo-link:hover {
 main {
   flex: 1;
   width: 100%;
-  padding: 20px 0;
+  padding: 20px 10px;
   box-sizing: border-box;
 }
 
@@ -1053,10 +1053,6 @@ html[data-theme="light"] .ms-caret {
 .led-row select {
   flex: 1 1 0;
   min-width: 0;
-}
-
-.led-row .led-slider {
-  flex: 1 1 0;
 }
 
 .led-row > .led-colors {
@@ -1871,10 +1867,14 @@ html[data-theme="light"] .ms-caret {
   cursor: pointer;
 }
 
-/* Pill slider (brightness / speed) */
+/* Pill slider (brightness / speed). The minimum doubles as the flex basis so
+   the row wraps the slider onto a new line instead of squeezing it below
+   usability; override --led-slider-min per instance to tune that threshold. */
 .led-slider {
-  min-width: 0;
-	display: flex;
+  --led-slider-min: 160px;
+  flex: 1 1 var(--led-slider-min);
+  min-width: var(--led-slider-min);
+  display: flex;
 }
 
 /* Status LED controls (toggle + min/max sliders) on one row. The sliders fill
@@ -1887,11 +1887,6 @@ html[data-theme="light"] .ms-caret {
   flex-wrap: wrap;
 }
 
-.status-led-row .led-slider {
-  flex: 1 1 0;
-  min-width: 0;
-}
-
 .status-led-row[hidden] {
   display: none;
 }
@@ -1902,6 +1897,9 @@ html[data-theme="light"] .ms-caret {
   align-items: center;
   justify-content: center;
   width: 100%;
+  /* Match the height of the neighbouring select/color pills when this
+     slider wraps onto a line of its own (stretching no longer applies). */
+  min-height: 34px;
   border: 1px solid var(--card-border);
   border-radius: 999px;
   background: var(--page-bg);
@@ -2872,16 +2870,6 @@ button:disabled {
   to {
     transform: translateX(100%);
     opacity: 0;
-  }
-}
-
-/* At narrower widths the cards go edge-to-edge, so drop the rounded corners.
-   Kept last so it overrides the base section/landing-card radius. */
-@media (max-width: 999px) {
-  section,
-  .landing-card,
-  .footer {
-    border-radius: 0;
   }
 }
 
