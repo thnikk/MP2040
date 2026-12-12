@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<!--
+  Source for tools/demo/og.png, the link-preview card for the public demo.
+  Rendered once and committed; the demo build copies og.png to /demo/og.png and
+  links it from og:image / twitter:image. Regenerate after changing the layout
+  or picking a different hero board:
+
+    chromium --headless=new --no-sandbox --disable-gpu --hide-scrollbars \
+      --force-device-scale-factor=1 --window-size=1200,630 \
+      --screenshot=tools/demo/og.png tools/demo/og.html
+
+  Keep the output 1200x630 (1.91:1): Twitter's summary_large_image and most
+  other scrapers crop anything else.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+  :root {
+    --bg: #1c1f26;
+    --bg2: #262b35;
+    --card: #2e3440;
+    --card-border: #3b4252;
+    --btn: #3b4252;
+    --btn-border: #434c5e;
+    --text: #eceff4;
+    --muted: #9aa5b8;
+    --accent: #88c0d0;
+    --line: rgba(236, 239, 244, 0.12);
+    --chip: rgba(236, 239, 244, 0.07);
+    --chip-border: rgba(236, 239, 244, 0.16);
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body {
+    margin: 0;
+    width: 1200px;
+    height: 630px;
+    overflow: hidden;
+  }
+
+  body {
+    font-family: "Nunito", system-ui, sans-serif;
+    font-weight: 400;
+    color: var(--text);
+    background:
+      radial-gradient(760px 520px at 82% 58%, rgba(136, 192, 208, 0.14), transparent 68%),
+      linear-gradient(140deg, var(--bg) 0%, var(--bg2) 100%);
+  }
+
+  .frame {
+    display: flex;
+    gap: 40px;
+    width: 100%;
+    height: 100%;
+    padding: 56px;
+  }
+
+  .copy {
+    display: flex;
+    flex-direction: column;
+    flex: none;
+    width: 476px;
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+  }
+
+  /* The configurator's nav logo, painted in the theme foreground instead of
+     the red artwork (the app does this with a mask; a filter is equivalent
+     here and renders reliably in headless Chromium). */
+  .mark {
+    display: block;
+    filter: brightness(0) invert(1);
+    opacity: 0.96;
+    width: 48px;
+    height: 48px;
+  }
+
+  .brand .name {
+    font-size: 38px;
+    letter-spacing: 0.02em;
+  }
+
+  .overline {
+    margin: 44px 0 10px;
+    color: var(--accent);
+    font-size: 19px;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+  }
+
+  h1 {
+    margin: 0;
+    font-size: 54px;
+    font-weight: 400;
+    line-height: 1.1;
+    letter-spacing: -0.01em;
+  }
+
+  h1 em {
+    color: var(--accent);
+    font-style: normal;
+  }
+
+  .lede {
+    margin: 26px 0 0;
+    max-width: 460px;
+    color: var(--muted);
+    font-size: 22px;
+    line-height: 1.45;
+  }
+
+  .chips {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin-top: 30px;
+  }
+
+  .chip {
+    padding: 10px 18px;
+    border: 1px solid var(--chip-border);
+    border-radius: 999px;
+    background: var(--chip);
+    color: var(--text);
+    font-size: 17px;
+    letter-spacing: 0.01em;
+    text-align: center;
+  }
+
+  .url {
+    margin-top: auto;
+    color: var(--muted);
+    font-size: 19px;
+    letter-spacing: 0.02em;
+  }
+
+  .url span { color: var(--accent); }
+
+  /* Miniature of the real configurator. No section cards here: the flat rows
+     read better at this size, while the browser bar, app nav and pill controls
+     still make it obvious that this is software and not a product render. */
+  .window {
+    align-self: flex-end;
+    flex: none;
+    width: 572px;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    background: var(--bg);
+    box-shadow: 0 30px 70px rgba(0, 0, 0, 0.5);
+  }
+
+  .browser {
+    display: flex;
+    align-items: center;
+    height: 50px;
+    padding: 0 60px;
+    border-bottom: 1px solid var(--line);
+    background: #232831;
+  }
+
+  .address {
+    display: flex;
+    align-items: center;
+    flex: 1;
+    height: 28px;
+    padding: 0 44px;
+    border-radius: 8px;
+    background: rgba(0, 0, 0, 0.24);
+    color: var(--muted);
+    font-size: 16px;
+  }
+
+  .appnav {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 50px;
+    padding: 0 16px;
+  }
+
+  .navmark {
+    width: 24px;
+    height: 24px;
+  }
+
+  .tabs {
+    display: flex;
+    gap: 4px;
+  }
+
+  .tab {
+    padding: 6px 16px;
+    border: 1px solid transparent;
+    border-radius: 999px;
+    color: var(--muted);
+    font-size: 16px;
+  }
+
+  .tab.active {
+    border-color: var(--card-border);
+    background: var(--card);
+    color: var(--text);
+  }
+
+  /* Lighter section surfaces without the headings: at this size the flat rows
+     read better, but the raised backgrounds still match the app's cards. */
+  .content {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 8px 12px;
+  }
+
+  .card {
+    padding: 10px;
+    border: 1px solid var(--card-border);
+    border-radius: 14px;
+    background: var(--card);
+  }
+
+  .profile-tabs {
+    display: flex;
+    gap: 4px;
+    width: 100%;
+    padding: 4px;
+    border-radius: 999px;
+    background: var(--bg);
+  }
+
+  .profile-tab {
+    flex: 1;
+    padding: 5px 0;
+    border-radius: 999px;
+    background: var(--card);
+    color: var(--muted);
+    font-size: 15px;
+    text-align: center;
+  }
+
+  .profile-tab.active {
+    background: var(--btn-border);
+    color: var(--text);
+  }
+
+  .led-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .field-label {
+    color: var(--text);
+    font-size: 15px;
+  }
+
+  .select-pill {
+    flex: 1;
+    padding: 5px 30px 5px 14px;
+    border: 1px solid var(--btn-border);
+    border-radius: 999px;
+    background-color: var(--btn);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23d8dee9' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 14px center;
+    background-size: 11px 7px;
+    color: var(--text);
+    font-size: 15px;
+  }
+
+  .boardwrap img {
+    display: block;
+    width: 100%;
+    height: auto;
+    filter: brightness(1.12);
+  }
+
+  .savebar {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    height: 60px;
+    padding: 0 16px;
+  }
+
+  .save {
+    padding: 7px 22px;
+    border: 1px solid var(--btn-border);
+    border-radius: 999px;
+    background: var(--btn);
+    color: var(--text);
+    font-size: 16px;
+  }
+</style>
+</head>
+<body>
+  <div class="frame">
+    <div class="copy">
+      <div class="brand">
+        <img class="mark" src="../../www/icons/mp2040.svg" alt="">
+        <span class="name">MP2040</span>
+      </div>
+
+      <p class="overline">Web configurator</p>
+      <h1>Set up your keypad<br><em>in the browser.</em></h1>
+      <p class="lede">Remap keys, build macros and tune the LEDs. Try the live demo with any board.</p>
+      <div class="chips">
+        <span class="chip">Remap keys</span>
+        <span class="chip">Macros</span>
+        <span class="chip">LEDs</span>
+        <span class="chip">Profiles</span>
+      </div>
+
+      <div class="url">demo.thnikk.moe <span>· live demo</span></div>
+    </div>
+
+    <div class="window">
+      <div class="browser">
+        <div class="address">demo.thnikk.moe/layout</div>
+      </div>
+
+      <div class="appnav">
+        <img class="mark navmark" src="../../www/icons/mp2040.svg" alt="">
+        <div class="tabs">
+          <span class="tab active">Layout</span>
+          <span class="tab">Settings</span>
+        </div>
+      </div>
+
+      <div class="content">
+        <section class="card">
+          <div class="profile-tabs">
+            <span class="profile-tab active">Profile 1</span>
+            <span class="profile-tab">Profile 2</span>
+            <span class="profile-tab">Profile 3</span>
+            <span class="profile-tab">Profile 4</span>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="led-row">
+            <span class="field-label">LED Mode</span>
+            <span class="select-pill">Custom</span>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="boardwrap">
+            <img src="../../configs/Springboard/board.svg" alt="MP2040 Springboard keypad">
+          </div>
+        </section>
+      </div>
+
+      <div class="savebar">
+        <span class="save">Save</span>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

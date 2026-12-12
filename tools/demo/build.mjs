@@ -36,6 +36,21 @@ const SKIP_FILES = new Set([
 // start the demo on 2k).
 const DEFAULT_BOARD = process.env.MP2040_DEMO_BOARD || 'MacroPad';
 
+// Absolute origin for the tags social scrapers read. They ignore relative
+// URLs and a preview can be cached for a long time, so this defaults to the
+// production host (matching CNAME) and can be overridden for a preview deploy.
+const SITE_URL = (process.env.MP2040_DEMO_URL || 'https://demo.thnikk.moe').replace(/\/+$/, '');
+const DEMO_TITLE = 'MP2040 Config Demo';
+const DEMO_DESCRIPTION = 'Try the MP2040 keypad configurator in your browser: remap keys, build macros, set up LEDs. No device needed.';
+// Committed alongside this script; rendered from og.html (see the comment
+// there). Scrapers expect a raster card, and these are its exact dimensions.
+const OG_IMAGE = {
+  path: '/demo/og.png',
+  width: 1200,
+  height: 630,
+  alt: 'MP2040 web configurator beside a Springboard keypad',
+};
+
 // Demo favicon: the firmware icon in Nord 15, matching the dev mock's purple
 // tab so a demo is never mistaken for a real board page.
 const DEMO_FAVICON_COLOR = '#b48ead';
@@ -112,6 +127,8 @@ function writeDemoAssets() {
   mkdirSync(demoDir, { recursive: true });
   copyFileSync(path.join(__dirname, 'demo.js'), path.join(demoDir, 'demo.js'));
   copyFileSync(path.join(__dirname, 'demo.css'), path.join(demoDir, 'demo.css'));
+  // Link-preview card referenced by og:image (see OG_IMAGE above).
+  copyFileSync(path.join(__dirname, 'og.png'), path.join(demoDir, 'og.png'));
   // The option store is shared with the dev mock. It has no imports/exports on
   // purpose, so it runs as a classic script here and as a side-effect import in
   // www/server/app.js.
@@ -139,6 +156,28 @@ function demoBanner() {
   ].join('\n  ');
 }
 
+// Open Graph + Twitter tags for link previews. Scrapers require absolute
+// image/url values, and most only look at the image, but the full set costs
+// nothing and fixes previews in Slack, Discord, iMessage and Mastodon.
+function socialMeta() {
+  return [
+    '<meta property="og:type" content="website">',
+    '<meta property="og:site_name" content="MP2040">',
+    `<meta property="og:title" content="${DEMO_TITLE}">`,
+    `<meta property="og:description" content="${DEMO_DESCRIPTION}">`,
+    `<meta property="og:url" content="${SITE_URL}/">`,
+    `<meta property="og:image" content="${SITE_URL}${OG_IMAGE.path}">`,
+    '<meta property="og:image:type" content="image/png">',
+    `<meta property="og:image:width" content="${OG_IMAGE.width}">`,
+    `<meta property="og:image:height" content="${OG_IMAGE.height}">`,
+    `<meta property="og:image:alt" content="${OG_IMAGE.alt}">`,
+    '<meta name="twitter:card" content="summary_large_image">',
+    // Browser chrome on mobile: the app's own page background in each theme.
+    '<meta name="theme-color" content="#1c1f26" media="(prefers-color-scheme: dark)">',
+    '<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">',
+  ].join('\n  ');
+}
+
 function buildHtml({ version, commit, defaultBoard }) {
   let html = readFileSync(path.join(wwwDir, 'index.html'), 'utf8');
 
@@ -153,13 +192,14 @@ function buildHtml({ version, commit, defaultBoard }) {
   html = html
     .replace(
       '<title>MP2040 Config</title>',
-      '<title>MP2040 Config Demo</title>'
+      `<title>${DEMO_TITLE}</title>`
     )
     .replace(
       '<meta name="color-scheme" content="light dark">',
       [
         '<meta name="color-scheme" content="light dark">',
-        '<meta name="description" content="Try the MP2040 keypad configurator in your browser: remap keys, build macros, set up LEDs. No device needed.">',
+        `<meta name="description" content="${DEMO_DESCRIPTION}">`,
+        socialMeta(),
       ].join('\n  ')
     )
     .replace(
