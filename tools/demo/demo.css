@@ -109,3 +109,208 @@
 .nav-reboot {
   display: none !important;
 }
+
+/* Demo-only board carousel, injected at the top of the Layout page. No card
+   chrome: the boards themselves are the row, the edges fade out, and the
+   arrows float over those faded edges. */
+.demo-board-picker {
+  --demo-board-height: 96px;
+  --demo-board-gap: 24px;
+  width: 100%;
+  max-width: 1000px;
+}
+
+.demo-board-carousel {
+  position: relative;
+  /* Hidden until the loop has been measured and the selected board centred;
+     avoids a visible roll when the page reloads for a board switch. */
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.18s ease, visibility 0s linear 0.18s;
+}
+
+.demo-board-carousel.is-ready {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 0.18s ease;
+}
+
+.demo-board-track {
+  display: flex;
+  gap: var(--demo-board-gap);
+  overflow-x: auto;
+  scrollbar-width: none;
+  /* Free scrolling: snap points fight both trackpad input and the arrow
+     animation, which made the row feel sticky and jerky. */
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+  padding: 2px 0;
+  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 12%, #000 88%, transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0, #000 12%, #000 88%, transparent 100%);
+}
+
+.demo-board-track::-webkit-scrollbar {
+  display: none;
+}
+
+.demo-board-card {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+/* The global button hover paints a pill; a board card is just board art. */
+.demo-board-picker .demo-board-track .demo-board-card:hover,
+.demo-board-picker .demo-board-track .demo-board-card:focus-visible {
+  border: 0;
+  background: transparent;
+}
+
+.demo-board-card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+  border-radius: 8px;
+}
+
+/* Selected board marker: a small accent pill under the active card. Every
+   card carries one so the row height stays uniform; only the active card's
+   pill is painted. */
+.demo-board-indicator {
+  display: block;
+  width: 30px;
+  height: 4px;
+  border-radius: 999px;
+  background: transparent;
+  transition: background-color 0.18s;
+}
+
+.demo-board-card[aria-current="true"] .demo-board-indicator {
+  background: var(--accent);
+}
+
+.demo-board-art {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: var(--demo-board-height);
+}
+
+/* Same height for every board, whatever its aspect ratio. */
+.demo-board-art img {
+  display: block;
+  height: 100%;
+  width: auto;
+  max-width: none;
+}
+
+/* 3D renders come in light and dark product shots; follow the app's own
+   data-theme (which the theme toggle and the pre-paint script both set). */
+.demo-board-art img.dark {
+  display: none;
+}
+
+html[data-theme="dark"] .demo-board-art img.light {
+  display: none;
+}
+
+html[data-theme="dark"] .demo-board-art img.dark {
+  display: block;
+}
+
+
+/* Arrows float over the faded track edges. The chevron is drawn with a
+   rotated border, so no icon asset is needed (and none leaks into the
+   firmware build). */
+.demo-board-arrow {
+  position: absolute;
+  top: 50%;
+  z-index: 2;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid var(--card-border);
+  border-radius: 50%;
+  background: var(--card-bg);
+  color: var(--text);
+  transform: translateY(-50%);
+}
+
+.demo-board-prev {
+  left: 0;
+}
+
+.demo-board-next {
+  right: 0;
+}
+
+.demo-board-picker .demo-board-arrow:not(:disabled):hover {
+  border-color: var(--bg-4);
+  background: var(--bg-3);
+}
+
+.demo-board-arrow:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.demo-board-arrow::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 7px;
+  height: 7px;
+  border-style: solid;
+  border-color: currentColor;
+  border-width: 0 2px 2px 0;
+}
+
+.demo-board-prev::before {
+  transform: translate(-50%, -50%) rotate(135deg);
+}
+
+.demo-board-next::before {
+  transform: translate(-50%, -50%) rotate(-45deg);
+}
+
+@media (max-width: 640px) {
+  .demo-board-picker {
+    --demo-board-height: 78px;
+    --demo-board-gap: 18px;
+  }
+
+  .demo-board-arrow {
+    width: 30px;
+    height: 30px;
+  }
+}
+
+
+/* Full-page fade used only by the demo: covers the initial config load and the
+   reload when switching boards. It is removed once the app (and, on Layout,
+   the carousel) is ready. z-index sits above the nav/banner. */
+.demo-transition {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  background: var(--page-bg);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.16s ease, visibility 0s linear 0.16s;
+}
+
+html.demo-loading .demo-transition {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition: opacity 0.16s ease;
+}

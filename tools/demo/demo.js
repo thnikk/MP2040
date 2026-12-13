@@ -29,6 +29,81 @@
   var storePromise = null;
   var resetting = false;
 
+  // Demo-only page transition. The build's head script adds `demo-loading`
+  // before first paint; it is removed once the app has finished loading and, on
+  // the Layout page, the carousel is centred. Board switches add it again
+  // before a reload so the change fades instead of flashing.
+  var appLoaded = false;
+  var carouselReady = false;
+
+  function maybeReveal() {
+    if (!appLoaded) return;
+    if (location.pathname === '/layout' && !carouselReady) return;
+    document.documentElement.classList.remove('demo-loading');
+  }
+
+  function markAppLoaded() {
+    appLoaded = true;
+    maybeReveal();
+  }
+
+  function carouselIsReady() {
+    carouselReady = true;
+    var carousel = document.querySelector('.demo-board-carousel');
+    if (carousel) carousel.classList.add('is-ready');
+    maybeReveal();
+  }
+
+  function watchAppLoad() {
+    var loading = document.getElementById('loading');
+    if (!loading || loading.hidden) {
+      markAppLoaded();
+      return;
+    }
+    if (typeof MutationObserver === 'undefined') {
+      setTimeout(markAppLoaded, 600);
+      return;
+    }
+    var observer = new MutationObserver(function () {
+      if (loading.hidden) {
+        observer.disconnect();
+        markAppLoaded();
+      }
+    });
+    observer.observe(loading, { attributes: true, attributeFilter: ['hidden'] });
+    // Never leave the overlay up if the config never finishes.
+    setTimeout(markAppLoaded, 5000);
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', watchAppLoad, { once: true });
+  } else {
+    watchAppLoad();
+  }
+
+  function prefetchAssets(id) {
+    if (!id) return;
+    try {
+      realFetch('/boards/' + encodeURIComponent(id) + '/options.json').catch(function () {});
+      realFetch('/boards/' + encodeURIComponent(id) + '/board.svg').catch(function () {});
+    } catch (e) {
+      // Prefetch is an optimisation only.
+    }
+  }
+
+  function prefetchBoard(id) {
+    if (!id || id === boardId) return;
+    prefetchAssets(id);
+  }
+
+  function beginSwitch() {
+    document.documentElement.classList.add('demo-loading');
+    // If a beforeunload prompt is cancelled, do not leave the overlay up.
+    setTimeout(function () {
+      document.documentElement.classList.remove('demo-loading');
+    }, 1000);
+  }
+
   function jsonBody(body, status) {
     return new Response(JSON.stringify(body), {
       status: status || 200,
@@ -68,6 +143,272 @@
     return entry ? entry.label : id;
   }
 
+  // ?board=<id> wins so a shared link opens the board it names; then the last
+  // board this visitor picked; then the build's default.
+  function boardFromUrl() {
+    try {
+      return new URLSearchParams(location.search).get('board');
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function setBoardParam(id) {
+    try {
+      var url = new URL(location.href);
+      url.searchParams.set('board', id);
+      history.replaceState(null, '', url);
+    } catch (e) {
+      // History/location can be unavailable in odd embeds; the board still
+      // works for this session.
+    }
+  }
+
+  function goToBoard(id) {
+    if (!id || id === boardId) return;
+    var url = new URL(location.href);
+    url.searchParams.set('board', id);
+    prefetchBoard(id);
+    beginSwitch();
+    setTimeout(function () {
+      location.assign(url.toString());
+    }, 180);
+  }
+
+  // Horizontal board carousel on the Layout page (injected by the demo
+  // build). It replaces a plain select: visitors can see the lineup before
+  // choosing, and picking a card reloads with ?board=<id>, which
+  // ensureIndex() reads on the way in.
+  function initBoardPicker(data) {
+    var track = document.getElementById('demo-board-track');
+    if (!track || track.dataset.ready) return;
+    track.dataset.ready = '1';
+
+    var cards = [];
+    var userScrolled = false;
+    var pendingArt = 0;
+    var scrollAnim = null;
+    var reduceMotion = typeof window.matchMedia === 'function'
+      && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    // Three copies of the row: the middle copy holds the real controls, the
+    // outer copies are visual buffers that make the loop continuous. When the
+    // view crosses either buffer boundary, demo.js jumps back by one copy.
+    var setCount = data.boards.length;
+    for (var setIndex = 0; setIndex < 3; setIndex++) {
+      data.boards.forEach(function (b) {
+        var card = document.createElement('button');
+        card.type = 'button';
+        card.className = 'demo-board-card';
+        card.dataset.board = b.id;
+        card.setAttribute('aria-label', 'Preview ' + b.label);
+        var real = setIndex === 1;
+        if (real && b.id === boardId) card.setAttribute('aria-current', 'true');
+        if (!real) {
+          card.setAttribute('aria-hidden', 'true');
+          card.tabIndex = -1;
+        }
+
+        var art = document.createElement('span');
+        art.className = 'demo-board-art';
+
+        function addArt(src, theme) {
+          var img = document.createElement('img');
+          img.alt = '';
+          img.decoding = 'async';
+          if (theme) img.className = 'demo-board-preview ' + theme;
+          // Listen before setting src: a cached image can fire load immediately.
+          pendingArt++;
+          img.addEventListener('load', artSettled);
+          img.addEventListener('error', artSettled);
+          img.src = src;
+          art.appendChild(img);
+        }
+
+        // The renderer emits a light and a dark product shot; the CSS shows the
+        // one matching the app's data-theme. Boards without renders use the SVG.
+        if (b.preview && b.preview.light && b.preview.dark) {
+          addArt(b.preview.light, 'light');
+          addArt(b.preview.dark, 'dark');
+        } else {
+          addArt('/boards/' + encodeURIComponent(b.id) + '/board.svg', '');
+        }
+
+        card.appendChild(art);
+        var indicator = document.createElement('span');
+        indicator.className = 'demo-board-indicator';
+        indicator.setAttribute('aria-hidden', 'true');
+        card.appendChild(indicator);
+        card.addEventListener('click', function () { goToBoard(b.id); });
+        card.addEventListener('pointerenter', function () { prefetchBoard(b.id); });
+        card.addEventListener('focus', function () { prefetchBoard(b.id); });
+        track.appendChild(card);
+        cards.push(card);
+      });
+    }
+
+    var prev = document.getElementById('demo-board-prev');
+    var next = document.getElementById('demo-board-next');
+    var centered = false;
+
+    // Three copies of the row: keep the view inside the middle copy, where
+    // the real (non-clone) buttons are. The copies are identical, so jumping
+    // by one copy's width at the boundary is invisible.
+    var loopWidth = 0;
+    var boundaryLeft = 0;
+    var boundaryRight = 0;
+
+    function measureLoop() {
+      if (cards.length < setCount * 3) return;
+      var aLast = cards[setCount - 1];
+      var bFirst = cards[setCount];
+      var bLast = cards[setCount * 2 - 1];
+      var cFirst = cards[setCount * 2];
+      loopWidth = bFirst.offsetLeft - cards[0].offsetLeft;
+      boundaryLeft = (aLast.offsetLeft + aLast.offsetWidth + bFirst.offsetLeft) / 2;
+      boundaryRight = (bLast.offsetLeft + bLast.offsetWidth + cFirst.offsetLeft) / 2;
+    }
+
+    function normalizeLoop() {
+      if (!loopWidth) return;
+      var center = track.scrollLeft + track.clientWidth / 2;
+      var guard = 0;
+      while (center > boundaryRight && guard++ < 4) {
+        track.scrollLeft -= loopWidth;
+        center -= loopWidth;
+      }
+      while (center < boundaryLeft && guard++ < 8) {
+        track.scrollLeft += loopWidth;
+        center += loopWidth;
+      }
+    }
+
+    // Called once per artwork image. Only centre after the whole row has
+    // settled, so a burst of loads cannot make the carousel jump repeatedly.
+    function artSettled() {
+      pendingArt = Math.max(0, pendingArt - 1);
+      if (pendingArt === 0) {
+        measureLoop();
+        if (!userScrolled) layout(true);
+      }
+    }
+
+    function cancelScrollAnim() {
+      if (scrollAnim !== null) {
+        cancelAnimationFrame(scrollAnim);
+        scrollAnim = null;
+      }
+    }
+
+    // Explicit rAF scrolling instead of scrollBy({ behavior: 'smooth' }):
+    // native smooth scrolling plus the old snap points stuttered, and this
+    // also lets us cancel cleanly as soon as the visitor takes over.
+    function animateScrollTo(target) {
+      cancelScrollAnim();
+      var start = track.scrollLeft;
+      var max = track.scrollWidth - track.clientWidth;
+      target = Math.max(0, Math.min(target, max));
+      var delta = target - start;
+      if (reduceMotion || Math.abs(delta) < 1) {
+        track.scrollLeft = target;
+        normalizeLoop();
+        return;
+      }
+      var duration = Math.min(480, Math.max(260, Math.abs(delta) * 0.35));
+      var started = null;
+      function frame(now) {
+        if (started === null) started = now;
+        var t = Math.min(1, (now - started) / duration);
+        var eased = 1 - Math.pow(1 - t, 3);
+        track.scrollLeft = start + delta * eased;
+        if (t < 1) {
+          scrollAnim = requestAnimationFrame(frame);
+        } else {
+          scrollAnim = null;
+          track.scrollLeft = target;
+          normalizeLoop();
+        }
+      }
+      scrollAnim = requestAnimationFrame(frame);
+    }
+
+    // The Layout page is hidden while the config loads, so the track has no
+    // width yet; centre the current board once it is actually laid out. This is
+    // always instant: only the arrows animate, so a board-switch reload never
+    // shows the row rolling into place.
+    function layout(force) {
+      if (!track.clientWidth) return;
+      if (!centered || force) {
+        centered = true;
+        var active = track.querySelector('[aria-current="true"]');
+        if (active) {
+          var target = active.offsetLeft - (track.clientWidth - active.offsetWidth) / 2;
+          track.scrollLeft = Math.max(0, target);
+          if (pendingArt === 0) carouselIsReady();
+        }
+      }
+    }
+
+    // Move to the neighbouring card, not a fixed fraction of the viewport.
+    function step(dir) {
+      var current = track.scrollLeft + track.clientWidth / 2;
+      var targetCenter = null;
+      if (dir > 0) {
+        for (var i = 0; i < cards.length; i++) {
+          var c = cards[i].offsetLeft + cards[i].offsetWidth / 2;
+          if (c > current + 2) { targetCenter = c; break; }
+        }
+      } else {
+        for (var j = cards.length - 1; j >= 0; j--) {
+          var p = cards[j].offsetLeft + cards[j].offsetWidth / 2;
+          if (p < current - 2) { targetCenter = p; break; }
+        }
+      }
+      if (targetCenter === null) return;
+      animateScrollTo(targetCenter - track.clientWidth / 2);
+    }
+
+    function markUserScroll() {
+      userScrolled = true;
+      cancelScrollAnim();
+    }
+    track.addEventListener('wheel', function (event) {
+      // A vertical wheel should scroll the page, not take over the row.
+      if (Math.abs(event.deltaX) > Math.abs(event.deltaY)) markUserScroll();
+    }, { passive: true });
+    track.addEventListener('touchstart', markUserScroll, { passive: true });
+    track.addEventListener('pointerdown', markUserScroll, { passive: true });
+
+    if (prev) {
+      prev.addEventListener('click', function () {
+        userScrolled = true;
+        step(-1);
+      });
+    }
+    if (next) {
+      next.addEventListener('click', function () {
+        userScrolled = true;
+        step(1);
+      });
+    }
+    track.addEventListener('scroll', function () {
+      if (scrollAnim === null) normalizeLoop();
+    }, { passive: true });
+    window.addEventListener('resize', function () {
+      measureLoop();
+      if (!userScrolled) layout(true);
+      else normalizeLoop();
+    });
+    layout();
+    if (typeof ResizeObserver !== 'undefined') {
+      new ResizeObserver(function () {
+        measureLoop();
+        if (!centered) layout();
+        else normalizeLoop();
+      }).observe(track);
+    }
+  }
+
   function ensureIndex() {
     if (!indexPromise) {
       indexPromise = Promise.resolve()
@@ -78,12 +419,24 @@
         })
         .then(function (data) {
           indexData = data;
+          var known = function (id) {
+            return data.boards.some(function (b) { return b.id === id; });
+          };
           var saved = readStored(BOARD_KEY);
-          var known = data.boards.some(function (b) { return b.id === saved; });
-          var wanted = known ? saved : DEMO.defaultBoard;
-          boardId = data.boards.some(function (b) { return b.id === wanted; })
-            ? wanted
-            : data.default;
+          var fromUrl = boardFromUrl();
+          var wanted = known(fromUrl) ? fromUrl
+            : known(saved) ? saved
+              : DEMO.defaultBoard;
+          boardId = known(wanted) ? wanted : data.default;
+          // Remember the resolved board so a later visit without ?board keeps it.
+          writeStored(BOARD_KEY, boardId);
+          if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', function () {
+              initBoardPicker(data);
+            }, { once: true });
+          } else {
+            initBoardPicker(data);
+          }
           return data;
         })
         .catch(function (err) {
@@ -164,6 +517,8 @@
           // Tells the UI this is not a board: hides the update card and shows
           // the board switcher.
           mock: true,
+          // Selects the demo-facing hero/footer copy in app.js.
+          demo: true,
         });
 
       case '/api/boards':
@@ -176,12 +531,17 @@
           if (!data.boards.some(function (b) { return b.id === id; })) {
             return jsonBody({ error: 'Unknown board ' + id }, 404);
           }
+          prefetchAssets(id);
           boardId = id;
           // Reseed from the new board on the next request (the UI reloads
-          // right after this).
+          // right after this). Keep the URL shareable too.
           store = null;
           storePromise = null;
           writeStored(BOARD_KEY, id);
+          setBoardParam(id);
+          beginSwitch();
+          // Let the overlay finish fading in before the app reloads.
+          await new Promise(function (resolve) { setTimeout(resolve, 180); });
         }
         return jsonBody({ board: boardId, boardConfigLabel: labelFor(boardId) });
       }

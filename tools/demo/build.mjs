@@ -12,7 +12,7 @@
 // (www/server/boardOptions.js), so the demo seed can't drift from `npm run dev`.
 
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -24,6 +24,10 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '..', '..');
 const wwwDir = path.join(rootDir, 'www');
 const outDir = path.join(rootDir, 'build', 'demo');
+// Optional 3D product renders from tools/svg-render (not part of the firmware).
+// The CI workflow generates both palettes here before building; a local build
+// without them simply falls back to the board SVGs in the carousel.
+const previewDir = path.join(rootDir, 'tools', 'demo', '3d');
 
 // Same exclusions as tools/makefsdata.py, plus the dev-only mock server.
 const SKIP_DIRS = new Set(['node_modules', 'server']);
@@ -100,9 +104,11 @@ function copyWeb() {
 }
 
 function writeBoards() {
-  const boards = listBoardConfigs(rootDir);
-  if (boards.length === 0) throw new Error('No board configs found under configs/');
-  for (const { id } of boards) {
+  const configs = listBoardConfigs(rootDir);
+  if (configs.length === 0) throw new Error('No board configs found under configs/');
+  const boards = [];
+  for (const board of configs) {
+    const { id } = board;
     const configDir = findBoardConfigDir(id, rootDir);
     if (!configDir) throw new Error(`Cannot resolve config directory for board '${id}'`);
     const parsed = parseBoardConfig(configDir, rootDir);
@@ -110,6 +116,17 @@ function writeBoards() {
     mkdirSync(boardDir, { recursive: true });
     writeFileSync(path.join(boardDir, 'options.json'), JSON.stringify(buildOptions(parsed)));
     if (parsed.svgPath) copyFileSync(parsed.svgPath, path.join(boardDir, 'board.svg'));
+
+    // Theme-specific product render, if the renderer has been run.
+    const preview = {};
+    for (const theme of ['light', 'dark']) {
+      const src = path.join(previewDir, theme, `${id}.png`);
+      if (existsSync(src)) {
+        copyFileSync(src, path.join(boardDir, `preview-${theme}.png`));
+        preview[theme] = `/boards/${id}/preview-${theme}.png`;
+      }
+    }
+    boards.push(Object.keys(preview).length ? { ...board, preview } : board);
   }
   // Same shape as the mock's GET /api/boards, plus the default board id.
   const defaultBoard = boards.some((board) => board.id === DEFAULT_BOARD)
@@ -178,6 +195,21 @@ function socialMeta() {
   ].join('\n  ');
 }
 
+// Board carousel injected at the top of the Layout page (the configurator's
+// main page). demo.js builds the cards and reloads with ?board=<id>; the
+// arrows sit over the faded edges of the track.
+function demoBoardPicker() {
+  return [
+    '<div id="demo-board-picker" class="demo-board-picker" role="group" aria-label="Try another board">',
+    '  <div class="demo-board-carousel">',
+    '    <button type="button" class="demo-board-arrow demo-board-prev" id="demo-board-prev" aria-label="Previous boards"></button>',
+    '    <div class="demo-board-track" id="demo-board-track"></div>',
+    '    <button type="button" class="demo-board-arrow demo-board-next" id="demo-board-next" aria-label="Next boards"></button>',
+    '  </div>',
+    '</div>',
+  ].join('\n      ');
+}
+
 function buildHtml({ version, commit, defaultBoard }) {
   let html = readFileSync(path.join(wwwDir, 'index.html'), 'utf8');
 
@@ -188,6 +220,11 @@ function buildHtml({ version, commit, defaultBoard }) {
     faviconHref: '/demo/mp2040.svg',
     icon: 'keyboard',
   });
+
+  html = html.replace(
+    '<div id="page-layout" class="page" hidden>',
+    `<div id="page-layout" class="page" hidden>\n      ${demoBoardPicker()}`
+  );
 
   html = html
     .replace(
@@ -208,12 +245,17 @@ function buildHtml({ version, commit, defaultBoard }) {
         '  <!-- Demo only: answers /api/* from prebuilt per-board JSON. -->',
         '  <link rel="stylesheet" href="/demo/demo.css">',
         `  <script>window.MP2040_DEMO = ${JSON.stringify({ version, commit, defaultBoard })};</script>`,
+        '  <script>',
+        '    // Hide the first paint/reload behind the demo transition overlay.',
+        '    document.documentElement.classList.add("demo-loading");',
+        '    setTimeout(function () { document.documentElement.classList.remove("demo-loading"); }, 6000);',
+        '  </script>',
         '  <script src="/demo/mockStore.js"></script>',
         '  <script src="/demo/demo.js"></script>',
         '</head>',
       ].join('\n')
     )
-    .replace('<body>', `<body>\n  ${demoBanner()}`);
+    .replace('<body>', `<body>\n  <div class="demo-transition" aria-hidden="true"></div>\n  ${demoBanner()}`);
 
   writeFileSync(path.join(outDir, 'index.html'), html);
   // SPA routes (/layout, /settings) have no file on Pages; serve the same page

@@ -12,9 +12,17 @@ function syncModeIcons(gamepadMode) {
       el.classList.toggle('icon-gamepad', gamepadMode);
     });
   const hero = document.getElementById('hero-hint');
-  if (hero) hero.textContent = gamepadMode
-    ? 'Configure your controller over USB'
-    : 'Configure your keypad over USB';
+  if (hero) {
+    // The demo hero is just the board name; the banner already explains it.
+    hero.hidden = demoMode;
+    if (demoMode) {
+      hero.textContent = '';
+    } else {
+      hero.textContent = gamepadMode
+        ? 'Configure your controller over USB'
+        : 'Configure your keypad over USB';
+    }
+  }
 }
 
 // PS4/PS5 auth hint: shown when the board has no USB host port and a Sony

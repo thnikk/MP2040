@@ -15,6 +15,10 @@ let savedGlobals = null;
 let saving = false;
 let allowUnload = false;
 
+// True when the page is the static demo build (its API shim reports `demo`).
+// Only affects demo-facing copy; a board or the dev mock never sets it.
+let demoMode = false;
+
 // Profile support (see proto/config.proto): all four profiles live in
 // `profiles`; `currentOptions` is the working copy of the profile currently
 // being edited (its per-profile fields are mirrored into the full options

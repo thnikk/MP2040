@@ -916,6 +916,9 @@ async function load() {
     api('/api/getFirmwareVersion'),
   ]);
   currentOptions = options;
+  // Static demo build: swap the board-facing copy (hero hint, footer) for
+  // wording that makes sense with no device attached.
+  demoMode = version.demo === true;
   // Draft restore runs before any UI init so restored values flow through
   // the normal path. Keyed by board + firmware: other boards/versions never
   // match, and an already-saved draft clears silently.
@@ -968,9 +971,16 @@ async function load() {
   // post-reboot overlay renders from this cache after the board disconnects.
   prefetchRebootBoard();
   document.getElementById('board-label-hero').textContent = version.boardLabel || '';
-  document.getElementById('footer-version').textContent = version.firmwareVersion
-    ? `${version.firmwareVersion}${version.gitCommit ? ` · ${version.gitCommit}` : ''}`
-    : '';
+  if (demoMode) {
+    // Tag + SHA is build debug info; visitors only need to know it is a demo.
+    const demoVersion = String(version.firmwareVersion || '').replace(/\+\d+$/, '');
+    document.getElementById('footer-version').textContent =
+      demoVersion && demoVersion !== 'dev' ? `Demo · ${demoVersion}` : 'Demo';
+  } else {
+    document.getElementById('footer-version').textContent = version.firmwareVersion
+      ? `${version.firmwareVersion}${version.gitCommit ? ` · ${version.gitCommit}` : ''}`
+      : '';
+  }
   document.getElementById('landing-year').textContent =
     version.buildYear || new Date().getFullYear();
   checkForUpdates(version);
