@@ -18,7 +18,7 @@
 // so the loading state is easy to see while testing.
 
 import express from 'express';
-import { readFileSync } from 'fs';
+import { existsSync, readFileSync } from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { findBoardConfigDir, listBoardConfigs, parseBoardConfig } from './parseBoardConfig.js';
@@ -162,6 +162,19 @@ export function createMockApp() {
       res.status(404).send('not found');
     }
   });
+
+  // Landing-page product renders (see tools/svg-render/README.md). Optional,
+  // like the firmware's: a board without them just shows the plain hero.
+  for (const theme of ['light', 'dark']) {
+    app.get(`/board-preview-${theme}.webp`, (req, res) => {
+      const preview = path.join(rootDir, 'configs', boardId, `preview-${theme}.webp`);
+      if (existsSync(preview)) {
+        res.type('image/webp').send(readFileSync(preview));
+      } else {
+        res.status(404).send('not found');
+      }
+    });
+  }
 
   return app;
 }

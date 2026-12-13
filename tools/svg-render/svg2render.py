@@ -597,7 +597,8 @@ class Mesh:
 def render(mesh, out_path, size=(1400, 900), elev=60.0, azim=0.0, ss=2,
            bg_top=(0.96, 0.97, 0.98), bg_bottom=(0.83, 0.86, 0.90),
            margin=0.07, shadow=0.14, shadow_color=(0.25, 0.27, 0.31),
-           shadow_light=(-0.22, -0.32, 0.92), transparent=False):
+           shadow_light=(-0.22, -0.32, 0.92), transparent=False,
+           quality=90, lossless=False):
     tris = np.asarray(mesh.tris)
     base_cols = np.asarray(mesh.cols)
 
@@ -683,7 +684,8 @@ def render(mesh, out_path, size=(1400, 900), elev=60.0, azim=0.0, ss=2,
     if cover is None:
         if ss > 1:
             img = img.reshape(out_h, ss, size[0], ss, 3).mean(axis=(1, 3))
-        Image.fromarray((img * 255 + 0.5).astype(np.uint8)).save(out_path)
+        _save(Image.fromarray((img * 255 + 0.5).astype(np.uint8)), out_path,
+              quality, lossless)
         return
 
     # transparent: average premultiplied colour, then unpremultiply so the
@@ -704,7 +706,17 @@ def render(mesh, out_path, size=(1400, 900), elev=60.0, azim=0.0, ss=2,
           + np.array(bg_bottom, np.float32) * ramp)
     rgb = np.where(alpha[..., None] > 0.0, rgb, bg)
     rgba = np.dstack([np.clip(rgb, 0, 1), np.clip(alpha, 0, 1)])
-    Image.fromarray((rgba * 255 + 0.5).astype(np.uint8)).save(out_path)
+    _save(Image.fromarray((rgba * 255 + 0.5).astype(np.uint8)), out_path,
+          quality, lossless)
+
+
+def _save(image, out_path, quality, lossless):
+    """Write the frame, honouring the extension (.png or .webp)."""
+    if str(out_path).lower().endswith(".webp"):
+        image.save(out_path, "WEBP", lossless=lossless, quality=quality,
+                   method=6)
+    else:
+        image.save(out_path)
 
 
 def _shadow_mask(tris, right, up, cx, cy, k, W, H, light_dir, radius, step):
@@ -1182,7 +1194,9 @@ def main(argv=None):
     ap = argparse.ArgumentParser(
         description="Render an extruded 3D preview of a board drawing in SVG.")
     ap.add_argument("svg", type=Path, help="input SVG")
-    ap.add_argument("-o", "--out", type=Path, help="output PNG (default: <svg>.png)")
+    ap.add_argument("-o", "--out", type=Path,
+                    help="output image; .webp writes WebP, anything else PNG "
+                         "(default: <svg>.png)")
     ap.add_argument("--size", default="1600x900", help="image size, WxH")
     ap.add_argument("--elev", type=float, default=60.0, help="camera elevation, degrees")
     ap.add_argument("--azim", type=float, default=0.0, help="camera azimuth, degrees (0 = front)")
@@ -1239,6 +1253,10 @@ def main(argv=None):
                          "background is transparent)")
     ap.add_argument("--shadow-color", default="#40454f",
                     help="ground shadow colour (default #40454f)")
+    ap.add_argument("--quality", type=int, default=90,
+                    help="WebP quality 0-100 for a .webp output path (default 90)")
+    ap.add_argument("--lossless", action="store_true",
+                    help="write a lossless .webp (larger, pixel-identical)")
     args = ap.parse_args(argv)
 
     w, h = args.size.lower().split("x")
@@ -1278,7 +1296,8 @@ def main(argv=None):
     render(mesh, out, size=(w, h), elev=args.elev, azim=args.azim,
            ss=args.ss, shadow=shadow,
            shadow_color=hex_rgb(args.shadow_color, (0.25, 0.27, 0.31)),
-           transparent=transparent)
+           transparent=transparent, quality=args.quality,
+           lossless=args.lossless)
 
     tris = np.asarray(mesh.tris)
     lo, hi = tris.reshape(-1, 3).min(axis=0), tris.reshape(-1, 3).max(axis=0)

@@ -29,6 +29,13 @@
   var storePromise = null;
   var resetting = false;
 
+  // Landing-page hero render: per board in the demo build, and an <img> load
+  // cannot go through the fetch shim, so app.js asks for the URL here.
+  window.MP2040HeroPreview = function (theme) {
+    var id = boardId || DEMO.defaultBoard;
+    return '/boards/' + encodeURIComponent(id) + '/preview-' + theme + '.webp';
+  };
+
   // Demo-only page transition. The build's head script adds `demo-loading`
   // before first paint; it is removed once the app has finished loading and, on
   // the Layout page, the carousel is centred. Board switches add it again
@@ -86,6 +93,8 @@
     try {
       realFetch('/boards/' + encodeURIComponent(id) + '/options.json').catch(function () {});
       realFetch('/boards/' + encodeURIComponent(id) + '/board.svg').catch(function () {});
+      realFetch('/boards/' + encodeURIComponent(id) + '/preview-light.webp').catch(function () {});
+      realFetch('/boards/' + encodeURIComponent(id) + '/preview-dark.webp').catch(function () {});
     } catch (e) {
       // Prefetch is an optimisation only.
     }
@@ -482,6 +491,15 @@
     return res.ok ? res : new Response('not found', { status: 404 });
   }
 
+  // Landing-page hero renders, served from the same committed pair the
+  // firmware embeds (configs/<Board>/preview-*.webp).
+  async function boardPreview(theme) {
+    await ensureIndex();
+    var res = await realFetch('/boards/' + encodeURIComponent(boardId) +
+      '/preview-' + theme + '.webp');
+    return res.ok ? res : new Response('not found', { status: 404 });
+  }
+
   async function handleApi(route, init) {
     var method = (init.method || 'GET').toUpperCase();
     var body = parseBody(init.body);
@@ -583,6 +601,8 @@
 
     var route = url.pathname;
     if (route === '/board.svg') return boardSvg();
+    var preview = /^\/board-preview-(light|dark)\.webp$/.exec(route);
+    if (preview) return boardPreview(preview[1]);
     if (route.indexOf('/api/') !== 0) return realFetch(input, init);
     return handleApi(route, init || {});
   };

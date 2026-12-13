@@ -249,7 +249,9 @@ def clean_build_dir(args):
 
     The build container runs as root, so its output files land owned by root;
     the chown hands them back to the host user. --clean also removes the build
-    dir for a from-scratch build.
+    dir for a from-scratch build. build/demo is kept: it is the demo site
+    (`npm run build:demo`) served locally, not a firmware artifact, and wiping
+    it left `serve build/demo` answering 404 for every URL.
     """
     log_msg("Cleaning...", args.output)
     cleanup_cmd = (
@@ -258,7 +260,8 @@ def clean_build_dir(args):
         '/build/www /build/build 2>/dev/null || true'
     )
     if args.clean:
-        cleanup_cmd += '; rm -rf /build/build 2>/dev/null || true'
+        cleanup_cmd += ('; find /build/build -mindepth 1 -maxdepth 1 '
+                        '! -name demo -exec rm -rf {} + 2>/dev/null || true')
     run_docker(args.image, cleanup_cmd,
                extra_args=["--user", "0:0"],
                log_file=args.output, verbose=args.verbose)
@@ -459,7 +462,7 @@ def parse_args(valid_boards):
                         help="Skip Docker build; use existing UF2 for the "
                              "board (builds only if none exists)")
     parser.add_argument("-c", "--clean", action="store_true",
-                        help="Force cleanup step")
+                        help="Force cleanup step (keeps build/demo)")
     parser.add_argument("-v", "--verbose", action="store_true",
                         help="Print Docker output to terminal when using --output")
     parser.add_argument("-n", "--nuke", action="store_true",

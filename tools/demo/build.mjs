@@ -24,11 +24,6 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '..', '..');
 const wwwDir = path.join(rootDir, 'www');
 const outDir = path.join(rootDir, 'build', 'demo');
-// Optional 3D product renders from tools/svg-render (not part of the firmware).
-// The CI workflow generates both palettes here before building; a local build
-// without them simply falls back to the board SVGs in the carousel.
-const previewDir = path.join(rootDir, 'tools', 'demo', '3d');
-
 // Same exclusions as tools/makefsdata.py, plus the dev-only mock server.
 const SKIP_DIRS = new Set(['node_modules', 'server']);
 const SKIP_FILES = new Set([
@@ -117,13 +112,14 @@ function writeBoards() {
     writeFileSync(path.join(boardDir, 'options.json'), JSON.stringify(buildOptions(parsed)));
     if (parsed.svgPath) copyFileSync(parsed.svgPath, path.join(boardDir, 'board.svg'));
 
-    // Theme-specific product render, if the renderer has been run.
+    // Theme-specific product render committed next to the board's config (see
+    // tools/svg-render/README.md); the firmware embeds the same pair.
     const preview = {};
     for (const theme of ['light', 'dark']) {
-      const src = path.join(previewDir, theme, `${id}.png`);
+      const src = path.join(rootDir, 'configs', configDir, `preview-${theme}.webp`);
       if (existsSync(src)) {
-        copyFileSync(src, path.join(boardDir, `preview-${theme}.png`));
-        preview[theme] = `/boards/${id}/preview-${theme}.png`;
+        copyFileSync(src, path.join(boardDir, `preview-${theme}.webp`));
+        preview[theme] = `/boards/${id}/preview-${theme}.webp`;
       }
     }
     boards.push(Object.keys(preview).length ? { ...board, preview } : board);

@@ -516,9 +516,44 @@ select.btn-small:hover {
 }
 
 .hero {
+  display: flex;
+  /* all <section>s are column cards; the hero puts the render beside the copy */
+  flex-direction: row;
   align-items: center;
+  justify-content: center;
+  gap: 32px;
   text-align: center;
-  padding: 48px 28px;
+  padding: 28px;
+}
+
+/* Copy and render split the hero 50/50: both grow from a zero basis, so the
+   gap is the only thing between them. */
+.hero-copy {
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+  flex-direction: column;
+  align-items: center;
+}
+
+/* Board product render next to the logo and name. The box height is fixed so
+   boards from 0.7:1 (ScreenPad) to 4.2:1 (4kw) keep the same visual weight and
+   the image arriving never shifts the page. */
+.hero-art {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 230px;
+}
+
+.hero-art[hidden] {
+  display: none;
+}
+
+.hero-art img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
 }
 
 .hero-logo {
@@ -532,6 +567,10 @@ select.btn-small:hover {
   margin: 0;
   font-size: 2rem;
   font-weight: 600;
+  /* Half the hero is narrower than long board labels ("MP2040
+     Fightboard-b-m"): wrap between the two items instead of overflowing. */
+  flex-wrap: wrap;
+  row-gap: 0;
 }
 
 .hero h2 span {
@@ -617,6 +656,27 @@ select.btn-small:hover {
 
 .update-card #update-latest {
   color: var(--accent);
+}
+
+/* Not enough room for the render beside the copy (and the hero is narrower
+   while the update card is showing): stack it under the board name. */
+@media (max-width: 900px) {
+  .hero {
+    flex-direction: column;
+    gap: 20px;
+  }
+
+  /* Stacked, the copy takes its natural width again and the render is a fixed
+     box rather than half of a column. */
+  .hero-copy {
+    flex: none;
+  }
+
+  .hero-art {
+    flex: none;
+    width: 320px;
+    height: 160px;
+  }
 }
 
 @media (max-width: 700px) {

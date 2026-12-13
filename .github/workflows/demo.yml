@@ -58,11 +58,14 @@ jobs:
       - name: Install 3D renderer dependencies
         run: python -m pip install --upgrade pip numpy pillow
 
+      # Regenerate the committed configs/<Board>/preview-*.webp pair so a
+      # deploy always matches the checked-out board drawings.
       - name: Render 3D board previews (light)
         run: |
           python3 tools/svg-render/render_boards.py configs \
-            -o tools/demo/3d/light --bg transparent --size 800xauto --jobs 4 -- \
-            --elev 60 --azim 0 \
+            --per-board --out-name preview-light --ext webp \
+            --bg transparent --size 800xauto --jobs 4 -- \
+            --lossless --elev 60 --azim 0 \
             --case-height 10 --switch-size 14 --switch-height 4 --switch-top 11.5 \
             --keycap-size 16.4 --keycap-top 13.71 --keycap-height 5 --keycap-lip 1.3 \
             --shadow 0.12 --ss 2
@@ -70,8 +73,9 @@ jobs:
       - name: Render 3D board previews (dark)
         run: |
           python3 tools/svg-render/render_boards.py configs \
-            -o tools/demo/3d/dark --bg transparent --size 800xauto --jobs 4 -- \
-            --elev 60 --azim 0 \
+            --per-board --out-name preview-dark --ext webp \
+            --bg transparent --size 800xauto --jobs 4 -- \
+            --lossless --elev 60 --azim 0 \
             --case-height 10 --switch-size 14 --switch-height 4 --switch-top 11.5 \
             --keycap-size 16.4 --keycap-top 13.71 --keycap-height 5 --keycap-lip 1.3 \
             --case-color '#3b4252' --cap-color '#5e6a7d' --dark-color '#0b0d12' \

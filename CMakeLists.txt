@@ -138,6 +138,16 @@ set(BOARD_SVG ${CMAKE_SOURCE_DIR}/configs/${MP2040_BOARDCONFIG}/board.svg)
 if(NOT EXISTS ${BOARD_SVG})
   set(BOARD_SVG "")
 endif()
+# Landing-page 3D product renders (see tools/svg-render/README.md). Optional:
+# boards without them keep the logo-only hero.
+set(BOARD_PREVIEW_LIGHT ${CMAKE_SOURCE_DIR}/configs/${MP2040_BOARDCONFIG}/preview-light.webp)
+if(NOT EXISTS ${BOARD_PREVIEW_LIGHT})
+  set(BOARD_PREVIEW_LIGHT "")
+endif()
+set(BOARD_PREVIEW_DARK ${CMAKE_SOURCE_DIR}/configs/${MP2040_BOARDCONFIG}/preview-dark.webp)
+if(NOT EXISTS ${BOARD_PREVIEW_DARK})
+  set(BOARD_PREVIEW_DARK "")
+endif()
 set(KEYPAD_ICONS_ARG "")
 if(MP2040_KEYPAD_ICONS)
   set(KEYPAD_ICONS_ARG --keypad-icons)
@@ -148,9 +158,12 @@ add_custom_command(
     ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/makefsdata.py
       ${CMAKE_SOURCE_DIR}/www ${CMAKE_SOURCE_DIR}/lib/httpd/fsdata.c
       --board-svg ${BOARD_SVG}
+      --board-preview-light ${BOARD_PREVIEW_LIGHT}
+      --board-preview-dark ${BOARD_PREVIEW_DARK}
       --asset-version ${MP2040_ASSET_VERSION}
       ${KEYPAD_ICONS_ARG}
   DEPENDS ${WEB_SOURCES} ${CMAKE_SOURCE_DIR}/tools/makefsdata.py ${BOARD_SVG}
+    ${BOARD_PREVIEW_LIGHT} ${BOARD_PREVIEW_DARK}
   COMMENT "Generating embedded web assets (fsdata.c)..."
   VERBATIM
 )

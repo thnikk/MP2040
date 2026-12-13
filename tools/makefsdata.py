@@ -41,6 +41,7 @@ CONTENT_TYPES = {
     "json": "application/json",
     "svg": "image/svg+xml",
     "woff2": "font/woff2",
+    "webp": "image/webp",
 }
 
 DEFAULT_CONTENT_TYPE = "text/plain"
@@ -49,7 +50,7 @@ DEFAULT_CONTENT_TYPE = "text/plain"
 # long immutable lifetime; the entry page stays fresh because it carries the
 # versioned asset URLs (see --asset-version). Dynamic /api/* responses are
 # custom-file handlers, not fsdata entries, so they are unaffected.
-IMMUTABLE_EXTS = {"svg", "js", "css", "woff2"}
+IMMUTABLE_EXTS = {"svg", "js", "css", "woff2", "webp"}
 NO_CACHE_EXTS = {"html", "htm"}
 
 CACHE_CONTROL_IMMUTABLE = "public, max-age=31536000, immutable"
@@ -88,7 +89,7 @@ def version_asset_urls(text: str, version: str) -> str:
     return text
 
 # These extensions were not compressed by the original makefsdata
-NO_COMPRESS = {"png", "json", "svg", "woff2"}
+NO_COMPRESS = {"png", "json", "svg", "woff2", "webp"}
 
 PAYLOAD_ALIGNMENT = 4
 HEX_BYTES_PER_LINE = 16
@@ -158,13 +159,18 @@ def strip_screenpad(text: str) -> str:
 
 
 def makefsdata(web_dir: Path, out_file: Path, board_svg: str = "", asset_version: str = "",
-               keypad_icons: bool = False):
+               keypad_icons: bool = False, board_previews: dict | None = None):
     # List of (absolute path, URL path) pairs
     entries = [(p, "/" + p.relative_to(web_dir).as_posix()) for p in gather_files(web_dir)]
     if not keypad_icons:
         entries = [(p, url) for p, url in entries if url not in SCREENPAD_ASSETS]
     if board_svg and Path(board_svg).is_file():
         entries.append((Path(board_svg), "/board.svg"))
+    # Landing-page product render for this board (light and dark palettes),
+    # served at a fixed URL so app.js can pick one by theme.
+    for theme, preview in (board_previews or {}).items():
+        if preview and Path(preview).is_file():
+            entries.append((Path(preview), f"/board-preview-{theme}.webp"))
     entries.sort(key=lambda e: e[1])
     fsdata = []
     fsdata.append('#include "fsdata.h"')
@@ -300,6 +306,10 @@ def main():
     parser.add_argument("out_file", type=Path, help="Output path for fsdata.c")
     parser.add_argument("--board-svg", nargs="?", const="", default="",
                         help="Optional board.svg to embed as /board.svg")
+    parser.add_argument("--board-preview-light", nargs="?", const="", default="",
+                        help="Optional WebP render embedded as /board-preview-light.webp")
+    parser.add_argument("--board-preview-dark", nargs="?", const="", default="",
+                        help="Optional WebP render embedded as /board-preview-dark.webp")
     parser.add_argument("--asset-version", default="",
                         help="Cache-busting version appended (?v=) to local asset URLs in html/css")
     parser.add_argument("--keypad-icons", action="store_true",
@@ -311,7 +321,9 @@ def main():
         sys.exit(1)
 
     makefsdata(args.web_dir, args.out_file, args.board_svg, args.asset_version,
-               args.keypad_icons)
+               args.keypad_icons,
+               {"light": args.board_preview_light,
+                "dark": args.board_preview_dark})
 
 
 if __name__ == "__main__":

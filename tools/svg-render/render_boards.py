@@ -2,13 +2,15 @@
 """Render every board drawing under a configs folder.
 
 A thin batch driver around ``svg2render.py``: it finds each
-``<board>/board.svg``, renders it to ``<out>/<board>.png`` and prints one line
-per board.  Boards are rendered in parallel processes by default, and the
+``<board>/board.svg``, renders it to ``<out>/<board>.png`` (or, with
+``--per-board``, to ``<board>/<name>.<ext>`` next to its SVG) and prints one
+line per board.  Boards are rendered in parallel processes by default, and the
 board config header next to each SVG decides touch/display automatically -
 so no flags are needed for the usual folder.
 
-Flags that take values for this script (``-o``, ``-j``, ``--size``, ``--skip``)
-are handled here; anything after ``--`` is handed to ``svg2render.py``.  The
+Flags that take values for this script (``-o``, ``-j``, ``--size``, ``--skip``,
+``--ext``, ``--out-name``) are handled here; anything after ``--`` is handed to
+``svg2render.py``.  The
 renders come out with a transparent background unless you ask otherwise::
 
     ./render_boards.py --bg gradient
@@ -16,6 +18,10 @@ renders come out with a transparent background unless you ask otherwise::
 
     ./render_boards.py ~/Development/Git/MP2040/configs -- --ss 1 --chamfer 0.3
     ./render_boards.py -j 1 --size 2400x1400 -- --elev 45 --azim 20
+
+    # one file per board next to its svg (what the firmware embeds)
+    ./render_boards.py configs --per-board --out-name preview-light \
+        --ext webp -- --lossless
 """
 
 import argparse
@@ -75,6 +81,13 @@ def main(argv=None):
                     help="image background (default: transparent)")
     ap.add_argument("--skip", nargs="*", default=list(DEFAULT_SKIP),
                     help="board names to leave out")
+    ap.add_argument("--ext", default="png",
+                    help="output extension (default png; use webp for WebP)")
+    ap.add_argument("--out-name", default="{board}",
+                    help="output file stem, {board} expands to the board name "
+                         "(default {board})")
+    ap.add_argument("--per-board", action="store_true",
+                    help="write into each <board>/ folder instead of -o")
     ap.add_argument("--list", action="store_true", help="only list what would run")
     raw = list(sys.argv[1:] if argv is None else argv)
     if "--" in raw:  # everything after the separator belongs to svg2render
@@ -99,8 +112,16 @@ def main(argv=None):
         return 0
 
     out = Path(args.out).expanduser()
-    out.mkdir(parents=True, exist_ok=True)
-    jobs = [(name, root / name / "board.svg", out / f"{name}.png", extra)
+    if not args.per_board:
+        out.mkdir(parents=True, exist_ok=True)
+
+    def output_for(name):
+        stem = args.out_name.replace("{board}", name)
+        if args.per_board:
+            return root / name / f"{stem}.{args.ext}"
+        return out / f"{stem}.{args.ext}"
+
+    jobs = [(name, root / name / "board.svg", output_for(name), extra)
             for name in names]
 
     started = time.perf_counter()
@@ -124,8 +145,9 @@ def main(argv=None):
     for name, ok, report, _ in failed:
         print(f"\n--- {name} ---\n{report.rstrip()}")
 
+    where = root if args.per_board else out
     print(f"\n{len(results) - len(failed)}/{len(results)} rendered in "
-          f"{elapsed:.1f}s -> {out}")
+          f"{elapsed:.1f}s -> {where}")
     return 1 if failed else 0
 
 

@@ -971,6 +971,7 @@ async function load() {
   // post-reboot overlay renders from this cache after the board disconnects.
   prefetchRebootBoard();
   document.getElementById('board-label-hero').textContent = version.boardLabel || '';
+  syncHeroBoardArt();
   if (demoMode) {
     // Tag + SHA is build debug info; visitors only need to know it is a demo.
     const demoVersion = String(version.firmwareVersion || '').replace(/\+\d+$/, '');
@@ -2195,6 +2196,33 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && ledColorPopover) closeLedColorPopover();
 });
 
+// Landing hero product render. The board's light and dark palettes are both
+// embedded, so a theme change only swaps the URL; the box is sized in CSS so
+// the image arriving never moves the page. A board without renders (older
+// configs) fails to load and the hero stays logo-only.
+function syncHeroBoardArt() {
+  const img = document.getElementById('hero-board');
+  const art = document.getElementById('hero-art');
+  // Nothing to fetch yet: load() sets the asset version before it calls this.
+  if (!img || !art || !assetVersion) return;
+  if (!img.dataset.ready) {
+    img.dataset.ready = '1';
+    img.addEventListener('load', () => { art.hidden = false; });
+    img.addEventListener('error', () => { art.hidden = true; });
+  }
+  const theme = document.documentElement.getAttribute('data-theme') === 'light'
+    ? 'light'
+    : 'dark';
+  // The static demo build stores renders per board and answers with its own
+  // URL (an <img> load can't go through its fetch shim).
+  const src = typeof window.MP2040HeroPreview === 'function'
+    ? window.MP2040HeroPreview(theme)
+    : assetUrl(`/board-preview-${theme}.webp`);
+  if (img.getAttribute('src') === src) return;
+  art.hidden = false;
+  img.src = src;
+}
+
 // Theme toggle (light / dark / auto). The initial theme is applied in the head
 // to avoid a flash; here we wire up the buttons and the auto-follow behavior.
 function applyTheme(theme) {
@@ -2202,6 +2230,7 @@ function applyTheme(theme) {
     ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark')
     : theme;
   document.documentElement.setAttribute('data-theme', t);
+  syncHeroBoardArt();
 }
 
 matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => {
