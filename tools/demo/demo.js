@@ -584,6 +584,120 @@
     }
   }
 
+  // ---- test keys (demo only) -------------------------------------------
+  //
+  // While "Test keys" is on, holding a key on the board presses it on the
+  // simulated device instead of opening the key editor. Everything downstream
+  // already waits for this: the key highlight and the LED simulation
+  // (Reactive, Ripple, BPS) read boardView.setHeldPins, which a real board
+  // feeds from /api/getPinState. That long-poll stays parked in the demo, so
+  // nothing overwrites what is set here.
+  var testKeys = false;
+  var testHeld = [];
+  var boardHintSaved = null;
+
+  // boardView is a top-level `let` in state.js: not a window property, and
+  // absent until the app has loaded.
+  function currentBoardView() {
+    try {
+      return boardView;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  // The pin under a DOM node, using the same id -> pin map the board uses.
+  function pinAt(node) {
+    var view = currentBoardView();
+    if (!view || !view.pinElements || !node) return null;
+    for (var i = 0; i < view.pinElements.length; i++) {
+      var entry = view.pinElements[i];
+      var el = document.getElementById(entry.id);
+      if (el && el.contains(node)) return entry.pinNumber;
+    }
+    return null;
+  }
+
+  function applyTestHeld() {
+    var view = currentBoardView();
+    if (view) view.setHeldPins(testHeld);
+  }
+
+  function releaseTestKeys() {
+    if (!testHeld.length) return;
+    testHeld = [];
+    applyTestHeld();
+  }
+
+  function setTestKeys(on) {
+    testKeys = !!on;
+    document.documentElement.classList.toggle('demo-test-keys', testKeys);
+    var toggle = document.getElementById('demo-keys-toggle');
+    if (toggle) toggle.setAttribute('aria-pressed', testKeys ? 'true' : 'false');
+    var hint = document.getElementById('board-hint');
+    if (hint) {
+      if (testKeys) {
+        if (boardHintSaved === null) boardHintSaved = hint.textContent;
+        hint.textContent = 'Click and hold a key to press it. Release to let go.';
+      } else if (boardHintSaved !== null) {
+        hint.textContent = boardHintSaved;
+        boardHintSaved = null;
+      }
+    }
+    if (!testKeys) releaseTestKeys();
+  }
+
+  function initTestKeys() {
+    var toggle = document.getElementById('demo-keys-toggle');
+    if (!toggle) return; // firmware and the dev mock have no toggle
+    var panel = document.getElementById('board-panel');
+
+    toggle.addEventListener('click', function () { setTestKeys(!testKeys); });
+
+    if (panel) {
+      // Capture phase: the board's own click handler (which opens the key
+      // modal) must not see a press made in test mode.
+      panel.addEventListener('pointerdown', function (event) {
+        if (!testKeys || event.button !== 0) return;
+        var pin = pinAt(event.target);
+        if (pin === null) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (testHeld.indexOf(pin) < 0) {
+          testHeld = testHeld.concat(pin);
+          applyTestHeld();
+        }
+      }, true);
+      panel.addEventListener('click', function (event) {
+        if (!testKeys || pinAt(event.target) === null) return;
+        event.preventDefault();
+        event.stopPropagation();
+      }, true);
+    }
+
+    // Release on mouse/touch up anywhere, and never leave a key stuck.
+    window.addEventListener('pointerup', releaseTestKeys);
+    window.addEventListener('pointercancel', releaseTestKeys);
+    window.addEventListener('blur', releaseTestKeys);
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden) releaseTestKeys();
+    });
+
+    // Leaving the Layout page turns testing off, so clicks edit again.
+    var page = document.getElementById('page-layout');
+    if (page && typeof MutationObserver !== 'undefined') {
+      new MutationObserver(function () {
+        if (page.hidden && testKeys) setTestKeys(false);
+      }).observe(page, { attributes: true, attributeFilter: ['hidden'] });
+    }
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initTestKeys, { once: true });
+  } else {
+    initTestKeys();
+  }
+
   // The reset reload is intentional: suppress the UI's unsaved-changes prompt
   // for it (capture phase so app.js's bubble-phase listener never runs).
   window.addEventListener('beforeunload', function (event) {

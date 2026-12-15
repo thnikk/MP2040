@@ -314,3 +314,12 @@ html.demo-loading .demo-transition {
   pointer-events: auto;
   transition: opacity 0.16s ease;
 }
+
+
+/* Demo-only "Test keys" toggle in the Board header. Active = presses go to the
+   simulated device instead of opening the key editor. */
+.demo-keys-btn[aria-pressed="true"] {
+  background-color: var(--accent);
+  border-color: var(--accent);
+  color: var(--bg-1);
+}

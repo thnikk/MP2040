@@ -206,6 +206,17 @@ function demoBoardPicker() {
   ].join('\n      ');
 }
 
+// Board section header control, demo only: while it is on, holding a key on
+// the board presses it on the simulated device (driving the LED preview)
+// instead of opening the key editor.
+function demoKeysToggle() {
+  return [
+    '<span class="section-header-actions">',
+    '  <button type="button" class="btn-small demo-keys-btn" id="demo-keys-toggle" aria-pressed="false" title="Hold a key on the board to press it">Test keys</button>',
+    '</span>',
+  ].join('\n          ');
+}
+
 function buildHtml({ version, commit, defaultBoard }) {
   let html = readFileSync(path.join(wwwDir, 'index.html'), 'utf8');
 
@@ -217,10 +228,15 @@ function buildHtml({ version, commit, defaultBoard }) {
     icon: 'keyboard',
   });
 
-  html = html.replace(
-    '<div id="page-layout" class="page" hidden>',
-    `<div id="page-layout" class="page" hidden>\n      ${demoBoardPicker()}`
-  );
+  html = html
+    .replace(
+      '<div id="page-layout" class="page" hidden>',
+      `<div id="page-layout" class="page" hidden>\n      ${demoBoardPicker()}`
+    )
+    .replace(
+      '<span class="heading-icon icon icon-keyboard" id="board-heading-icon" aria-hidden="true"></span>Board</h2>',
+      `<span class="heading-icon icon icon-keyboard" id="board-heading-icon" aria-hidden="true"></span>Board\n          ${demoKeysToggle()}</h2>`
+    );
 
   html = html
     .replace(
