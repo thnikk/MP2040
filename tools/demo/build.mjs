@@ -206,13 +206,17 @@ function demoBoardPicker() {
   ].join('\n      ');
 }
 
-// Board section header control, demo only: while it is on, holding a key on
-// the board presses it on the simulated device (driving the LED preview)
-// instead of opening the key editor.
-function demoKeysToggle() {
+// Board section header control, demo only: which way a click on a board key
+// behaves. "Edit keys" opens the key editor (the configurator's normal
+// behaviour); "Press keys" holds the key down on the simulated device, which
+// drives the key highlight and LED preview.
+function demoKeysSwitch() {
   return [
     '<span class="section-header-actions">',
-    '  <button type="button" class="btn-small demo-keys-btn" id="demo-keys-toggle" aria-pressed="false" title="Hold a key on the board to press it">Test keys</button>',
+    '  <span class="demo-keys-switch" id="demo-keys-switch" role="group" aria-label="Board click mode">',
+    '    <button type="button" class="demo-keys-btn active" data-keys-mode="edit" aria-pressed="true">Edit keys</button>',
+    '    <button type="button" class="demo-keys-btn" data-keys-mode="press" aria-pressed="false">Press keys</button>',
+    '  </span>',
     '</span>',
   ].join('\n          ');
 }
@@ -235,7 +239,7 @@ function buildHtml({ version, commit, defaultBoard }) {
     )
     .replace(
       '<span class="heading-icon icon icon-keyboard" id="board-heading-icon" aria-hidden="true"></span>Board</h2>',
-      `<span class="heading-icon icon icon-keyboard" id="board-heading-icon" aria-hidden="true"></span>Board\n          ${demoKeysToggle()}</h2>`
+      `<span class="heading-icon icon icon-keyboard" id="board-heading-icon" aria-hidden="true"></span>Board\n          ${demoKeysSwitch()}</h2>`
     );
 
   html = html

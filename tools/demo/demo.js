@@ -586,7 +586,8 @@
 
   // ---- test keys (demo only) -------------------------------------------
   //
-  // While "Test keys" is on, holding a key on the board presses it on the
+  // The Board header's Edit keys / Press keys switch chooses what a click on
+  // the board does. In Press keys mode, holding a key presses it on the
   // simulated device instead of opening the key editor. Everything downstream
   // already waits for this: the key highlight and the LED simulation
   // (Reactive, Ripple, BPS) read boardView.setHeldPins, which a real board
@@ -631,9 +632,12 @@
 
   function setTestKeys(on) {
     testKeys = !!on;
-    document.documentElement.classList.toggle('demo-test-keys', testKeys);
-    var toggle = document.getElementById('demo-keys-toggle');
-    if (toggle) toggle.setAttribute('aria-pressed', testKeys ? 'true' : 'false');
+    var buttons = document.querySelectorAll('#demo-keys-switch .demo-keys-btn');
+    for (var i = 0; i < buttons.length; i++) {
+      var active = (buttons[i].getAttribute('data-keys-mode') === 'press') === testKeys;
+      buttons[i].classList.toggle('active', active);
+      buttons[i].setAttribute('aria-pressed', active ? 'true' : 'false');
+    }
     var hint = document.getElementById('board-hint');
     if (hint) {
       if (testKeys) {
@@ -648,11 +652,15 @@
   }
 
   function initTestKeys() {
-    var toggle = document.getElementById('demo-keys-toggle');
-    if (!toggle) return; // firmware and the dev mock have no toggle
+    var buttons = document.querySelectorAll('#demo-keys-switch .demo-keys-btn');
+    if (!buttons.length) return; // firmware and the dev mock have no switch
     var panel = document.getElementById('board-panel');
 
-    toggle.addEventListener('click', function () { setTestKeys(!testKeys); });
+    for (var b = 0; b < buttons.length; b++) {
+      buttons[b].addEventListener('click', function (event) {
+        setTestKeys(event.currentTarget.getAttribute('data-keys-mode') === 'press');
+      });
+    }
 
     if (panel) {
       // Capture phase: the board's own click handler (which opens the key
